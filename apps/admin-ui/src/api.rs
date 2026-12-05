@@ -69,10 +69,15 @@ pub async fn get_settings(token: &str) -> Result<SettingsDto, ApiError> {
     handle(resp).await
 }
 
-pub async fn update_settings(token: &str, allow_self_registration: bool) -> Result<SettingsDto, ApiError> {
+pub async fn update_settings(
+    token: &str,
+    allow_self_registration: bool,
+) -> Result<SettingsDto, ApiError> {
     let resp = Request::put(&format!("{API_BASE}/settings"))
         .header("Authorization", &format!("Bearer {token}"))
-        .json(&SettingsDto { allow_self_registration })
+        .json(&SettingsDto {
+            allow_self_registration,
+        })
         .map_err(|e| ApiError(e.to_string()))?
         .send()
         .await

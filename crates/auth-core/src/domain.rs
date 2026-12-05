@@ -263,6 +263,10 @@ pub struct Session {
     pub created_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
     pub revoked_at: Option<DateTime<Utc>>,
+    /// Сессию закрыла ротация: её refresh-токен уже обменян на новый.
+    /// Повторное предъявление такого токена — признак кражи. Сессия, отозванная
+    /// выходом или админом, флага не имеет: её токен просто недействителен.
+    pub rotated: bool,
 }
 
 impl Session {
@@ -370,6 +374,7 @@ mod tests {
             created_at: now,
             expires_at: now + chrono::TimeDelta::try_seconds(secs).unwrap(),
             revoked_at: revoked.then_some(now),
+            rotated: false,
         };
         assert!(mk(60, false).is_active(now));
         assert!(!mk(-1, false).is_active(now));

@@ -222,9 +222,11 @@ impl AuthService {
 
     /// Обновление токенов по refresh-токену, с ротацией.
     ///
-    /// Если предъявлен токен уже отозванной сессии, его либо украли, либо использовали
-    /// дважды: гасим все сессии пользователя. Параллельный refresh тем же токеном
-    /// (гонка `rotate`) — просто `Unauthorized`, без массового отзыва.
+    /// Если предъявлен токен, который уже обменяли на новый (сессия закрыта ротацией),
+    /// его либо украли, либо использовали дважды: гасим все сессии пользователя.
+    /// Токен сессии, закрытой выходом/админом, — просто `Unauthorized`: иначе
+    /// устаревший refresh из соседней вкладки после logout выкидывал бы со всех устройств.
+    /// Параллельный refresh тем же токеном (гонка `rotate`) — тоже `Unauthorized`.
     #[instrument(
             skip_all,
             fields(user_id = tracing::field::Empty, session_id = tracing::field::Empty),
@@ -243,9 +245,12 @@ impl AuthService {
         span.record("user_id", session.user_id.0);
         span.record("session_id", session.id.0);
 
-        if session.revoked_at.is_some() {
+        if session.revoked_at.is_some() && !session.rotated {
+            return Err(AuthError::Unauthorized);
+        }
+        if session.rotated {
             warn!(
-                "повторное использование отозванного refresh-токена: отзываем все сессии пользователя"
+                "повторное использование уже обменянного refresh-токена: отзываем все сессии пользователя"
             );
             let mut tx = self.uow.begin().await?;
             let revoked = self
@@ -683,6 +688,8 @@ mod tests {
             .await
             .unwrap()
             .tokens;
+        // device_b обменял свой токен; обычный refresh в журнал не пишется
+        h.auth.refresh(&device_b.refresh_token).await.unwrap();
         let ctx = h
             .auth
             .authenticate(device_a.access_token.expose_secret())
@@ -694,7 +701,7 @@ mod tests {
             .await
             .unwrap();
         h.auth.logout_all(ctx).await.unwrap();
-        // device_b отозван сменой пароля; его повторное предъявление — replay
+        // уже обменянный токен device_b предъявлен повторно — replay
         assert!(h.auth.refresh(&device_b.refresh_token).await.is_err());
 
         assert_eq!(
@@ -818,6 +825,38 @@ mod tests {
             h.auth.refresh(&device_b.refresh_token).await,
             Err(AuthError::Unauthorized)
         ));
+    }
+
+    #[tokio::test]
+    async fn refresh_after_logout_does_not_revoke_other_sessions() {
+        let h = Harness::new();
+        h.users.seed("klai@example.com", "pw", true);
+        let tab = h
+            .auth
+            .login("klai@example.com", &pw("pw"))
+            .await
+            .unwrap()
+            .tokens;
+        let phone = h
+            .auth
+            .login("klai@example.com", &pw("pw"))
+            .await
+            .unwrap()
+            .tokens;
+
+        h.auth.logout(&tab.refresh_token).await.unwrap();
+
+        // устаревший токен из соседней вкладки — отказ, но не «кража»
+        assert!(matches!(
+            h.auth.refresh(&tab.refresh_token).await,
+            Err(AuthError::Unauthorized)
+        ));
+        assert!(h.auth.refresh(&phone.refresh_token).await.is_ok());
+        assert!(
+            !h.audit
+                .actions()
+                .contains(&audit_actions::AUTH_REFRESH_REPLAY)
+        );
     }
 
     #[tokio::test]

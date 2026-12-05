@@ -17,6 +17,7 @@ struct SessionRow {
     created_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
     revoked_at: Option<DateTime<Utc>>,
+    rotated: bool,
 }
 
 impl From<SessionRow> for Session {
@@ -27,6 +28,7 @@ impl From<SessionRow> for Session {
             created_at: r.created_at,
             expires_at: r.expires_at,
             revoked_at: r.revoked_at,
+            rotated: r.rotated,
         }
     }
 }
@@ -50,7 +52,7 @@ impl SessionRepository for PgSessionRepository {
             r#"
             insert into sessions (user_id, token_hash, created_at, expires_at)
             values ($1, $2, $3, $4)
-            returning id, user_id, created_at, expires_at, revoked_at
+            returning id, user_id, created_at, expires_at, revoked_at, rotated
             "#,
         )
         .bind(new.user_id.0)
@@ -66,7 +68,7 @@ impl SessionRepository for PgSessionRepository {
     #[instrument(skip(self), err)]
     async fn find_by_id(&self, id: SessionId) -> Result<Option<Session>> {
         let row: Option<SessionRow> = sqlx::query_as(
-            "select id, user_id, created_at, expires_at, revoked_at from sessions where id = $1",
+            "select id, user_id, created_at, expires_at, revoked_at, rotated from sessions where id = $1",
         )
         .bind(id.0)
         .fetch_optional(&self.pool)
@@ -78,7 +80,7 @@ impl SessionRepository for PgSessionRepository {
     #[instrument(skip_all, err)]
     async fn find_by_token_hash(&self, hash: &TokenHash) -> Result<Option<Session>> {
         let row: Option<SessionRow> = sqlx::query_as(
-            "select id, user_id, created_at, expires_at, revoked_at from sessions where token_hash = $1"
+            "select id, user_id, created_at, expires_at, revoked_at, rotated from sessions where token_hash = $1"
         )
         .bind(hash.as_str())
         .fetch_optional(&self.pool)
@@ -91,7 +93,7 @@ impl SessionRepository for PgSessionRepository {
     async fn list_active(&self, user: UserId, now: DateTime<Utc>) -> Result<Vec<Session>> {
         let rows: Vec<SessionRow> = sqlx::query_as(
             r#"
-            select id, user_id, created_at, expires_at, revoked_at from sessions
+            select id, user_id, created_at, expires_at, revoked_at, rotated from sessions
             where user_id = $1 and revoked_at is null and expires_at > $2
             order by created_at desc
             "#,
@@ -118,7 +120,7 @@ impl SessionRepository for PgSessionRepository {
         let conn = PgTx::from_dyn(tx)?.conn();
 
         let old_row: Option<SessionRow> = sqlx::query_as(
-            "select id, user_id, created_at, expires_at, revoked_at from sessions where id = $1 for update"
+            "select id, user_id, created_at, expires_at, revoked_at, rotated from sessions where id = $1 for update"
         )
         .bind(old.0)
         .fetch_optional(&mut *conn)
@@ -129,7 +131,7 @@ impl SessionRepository for PgSessionRepository {
             return Err(AuthError::Conflict);
         }
 
-        sqlx::query("update sessions set revoked_at = $1 where id = $2")
+        sqlx::query("update sessions set revoked_at = $1, rotated = true where id = $2")
             .bind(now)
             .bind(old.0)
             .execute(&mut *conn)
@@ -140,7 +142,7 @@ impl SessionRepository for PgSessionRepository {
             r#"
             insert into sessions (user_id, token_hash, created_at, expires_at)
             values ($1, $2, $3, $4)
-            returning id, user_id, created_at, expires_at, revoked_at
+            returning id, user_id, created_at, expires_at, revoked_at, rotated
             "#,
         )
         .bind(next.user_id.0)

@@ -354,6 +354,7 @@ impl SessionRepository for MemSessions {
             created_at: new.created_at,
             expires_at: new.expires_at,
             revoked_at: None,
+            rotated: false,
         };
         self.rows
             .lock()
@@ -401,6 +402,7 @@ impl SessionRepository for MemSessions {
             return Err(AuthError::Conflict);
         }
         old_row.0.revoked_at = Some(now);
+        old_row.0.rotated = true;
 
         let id = SessionId(self.next_id.fetch_add(1, Ordering::SeqCst) + 1);
         let session = Session {
@@ -409,6 +411,7 @@ impl SessionRepository for MemSessions {
             created_at: next.created_at,
             expires_at: next.expires_at,
             revoked_at: None,
+            rotated: false,
         };
         rows.push((session.clone(), next.token_hash.clone()));
         Ok(session)

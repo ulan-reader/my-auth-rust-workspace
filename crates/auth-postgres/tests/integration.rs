@@ -280,6 +280,15 @@ async fn session_rotate_and_replay_detection() {
     assert!(matches!(replay, Err(AuthError::Conflict)));
     drop(tx);
 
+    // ротация помечает старую сессию, новая — без флага
+    let old = sessions
+        .find_by_token_hash(&TokenHash::new("hash-1"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(old.revoked_at.is_some() && old.rotated);
+    assert!(!rotated.rotated);
+
     let mut tx = begin_tx(&uow).await.unwrap();
     let revoked = sessions
         .revoke_all_for_user(&mut *tx, user.id, now)
@@ -288,6 +297,9 @@ async fn session_rotate_and_replay_detection() {
     commit_tx(tx).await.unwrap();
 
     assert_eq!(revoked, 1);
+    // обычный отзыв флаг ротации не ставит
+    let current = sessions.find_by_id(rotated.id).await.unwrap().unwrap();
+    assert!(current.revoked_at.is_some() && !current.rotated);
 }
 
 #[tokio::test]

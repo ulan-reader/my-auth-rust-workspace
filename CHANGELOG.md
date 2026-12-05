@@ -52,6 +52,12 @@ the minor version.
 
 ### Fixed
 
+- **Refresh after logout no longer logs out every device.** Sessions now carry a
+  `rotated` flag (migration `20261205120000_session_rotated`). Only a refresh token
+  that was already exchanged for a new one counts as a replay and revokes all
+  sessions; a token revoked by logout, logout-all or a password change is simply
+  rejected with `Unauthorized`. `Session` gained a public `rotated` field.
+
 - `set_permissions` returned the permission set read through the pool, which did
   not see the uncommitted change; it now reads inside the transaction.
 - A race between permission checks made before the transaction and the write
