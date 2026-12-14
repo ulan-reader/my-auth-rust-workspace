@@ -129,7 +129,10 @@ impl<T, U: From<T>> From<Page<T>> for PageDto<U> {
 pub struct TokenPairDto {
     pub access_token: String,
     pub access_expires_at: chrono::DateTime<chrono::Utc>,
-    pub refresh_token: String,
+    /// `None` в режиме cookie: refresh-токен уходит в httpOnly-cookie, а не в тело,
+    /// чтобы JavaScript страницы (и XSS в нём) не мог его прочитать.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
     pub refresh_expires_at: chrono::DateTime<chrono::Utc>,
 }
 
@@ -138,7 +141,7 @@ impl From<TokenPair> for TokenPairDto {
         Self {
             access_token: t.access_token.expose_secret().to_owned(),
             access_expires_at: t.access_expires_at,
-            refresh_token: t.refresh_token.expose_secret().to_owned(),
+            refresh_token: Some(t.refresh_token.expose_secret().to_owned()),
             refresh_expires_at: t.refresh_expires_at,
         }
     }

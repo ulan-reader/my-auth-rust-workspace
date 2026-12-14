@@ -11,6 +11,21 @@ the minor version.
 
 ### Added
 
+- **Refresh token in an httpOnly cookie (opt-in).** A client that sends
+  `X-Auth-Cookie: 1` to `/auth/login`, `/auth/register`, `/auth/refresh` and
+  `/auth/logout` gets the refresh token in a `HttpOnly; Secure; SameSite=Strict;
+  Path=/auth` cookie instead of the JSON body, and `refresh`/`logout` read it from
+  there when the body is empty. The cookie is read only together with that header,
+  so a cross-site request cannot use it (the custom header forces a CORS preflight).
+  Without the header nothing changes. CORS now allows credentials and the header.
+- **Replay grace window.** A refresh token presented again within
+  `AuthPolicy::replay_grace` (10 s by default) after it was rotated is treated as
+  a race between browser tabs sharing a cookie: plain `Unauthorized`, no mass
+  revocation. `AuthPolicy::with_replay_grace` changes it.
+- **Admin UI** (`apps/admin-ui`): users, roles and role assignment, permissions,
+  audit log and settings pages; refresh token kept in the httpOnly cookie; menu
+  items and buttons the user lacks permissions for are hidden.
+
 - **Transactions (Unit of Work).** New ports `UnitOfWork` and `Tx`: every use
   case runs in one transaction and rolls back on drop if it is not committed.
   `auth-postgres` implements them with `PgUnitOfWork` / `PgTx`.

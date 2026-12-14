@@ -20,11 +20,19 @@ use crate::{
     },
 };
 
+/// Сколько после обмена refresh-токена его повтор считается гонкой, а не кражей.
+const DEFAULT_REPLAY_GRACE_SECS: i64 = 10;
+
 /// Времена жизни токенов. Задаётся конфигом, но инварианты держит ядро.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AuthPolicy {
     access_ttl: TimeDelta,
     refresh_ttl: TimeDelta,
+    replay_grace: TimeDelta,
+}
+
+fn default_replay_grace() -> TimeDelta {
+    TimeDelta::try_seconds(DEFAULT_REPLAY_GRACE_SECS).expect("секунды помещаются в TimeDelta")
 }
 
 impl AuthPolicy {
@@ -37,14 +45,35 @@ impl AuthPolicy {
         Ok(Self {
             access_ttl,
             refresh_ttl,
+            replay_grace: default_replay_grace(),
         })
     }
+
+    /// Окно, в течение которого повтор уже обменянного refresh-токена — не кража,
+    /// а гонка: две вкладки браузера с общей cookie обновили токены почти
+    /// одновременно, и вторая предъявила старый. Такой повтор получает просто
+    /// `Unauthorized`, без отзыва всех сессий. По умолчанию — 10 секунд;
+    /// `TimeDelta::zero()` — без окна. Сам повтор новых токенов не даёт никогда.
+    pub fn with_replay_grace(mut self, grace: TimeDelta) -> Result<Self> {
+        if grace < TimeDelta::zero() || grace >= self.access_ttl {
+            return Err(AuthError::validation(
+                "окно повтора refresh-токена: от 0 и меньше времени жизни access",
+            ));
+        }
+        self.replay_grace = grace;
+        Ok(self)
+    }
+
     pub fn access_ttl(&self) -> TimeDelta {
         self.access_ttl
     }
 
     pub fn refresh_ttl(&self) -> TimeDelta {
         self.refresh_ttl
+    }
+
+    pub fn replay_grace(&self) -> TimeDelta {
+        self.replay_grace
     }
 }
 
@@ -54,6 +83,7 @@ impl Default for AuthPolicy {
         Self {
             access_ttl: TimeDelta::try_minutes(15).expect("15 минут помещаются в TimeDelta"),
             refresh_ttl: TimeDelta::try_days(30).expect("30 дней помещаются в TimeDelta"),
+            replay_grace: default_replay_grace(),
         }
     }
 }
@@ -226,7 +256,8 @@ impl AuthService {
     /// его либо украли, либо использовали дважды: гасим все сессии пользователя.
     /// Токен сессии, закрытой выходом/админом, — просто `Unauthorized`: иначе
     /// устаревший refresh из соседней вкладки после logout выкидывал бы со всех устройств.
-    /// Параллельный refresh тем же токеном (гонка `rotate`) — тоже `Unauthorized`.
+    /// Параллельный refresh тем же токеном (гонка `rotate`) и повтор в пределах
+    /// `AuthPolicy::replay_grace` после обмена — тоже просто `Unauthorized`.
     #[instrument(
             skip_all,
             fields(user_id = tracing::field::Empty, session_id = tracing::field::Empty),
@@ -246,6 +277,15 @@ impl AuthService {
         span.record("session_id", session.id.0);
 
         if session.revoked_at.is_some() && !session.rotated {
+            return Err(AuthError::Unauthorized);
+        }
+        // Обменян только что — почти наверняка параллельный refresh из соседней
+        // вкладки с той же cookie. Отказываем, но остальные сессии не трогаем.
+        if session.rotated
+            && session
+                .revoked_at
+                .is_some_and(|at| now - at < self.policy.replay_grace)
+        {
             return Err(AuthError::Unauthorized);
         }
         if session.rotated {
@@ -701,7 +741,8 @@ mod tests {
             .await
             .unwrap();
         h.auth.logout_all(ctx).await.unwrap();
-        // уже обменянный токен device_b предъявлен повторно — replay
+        // уже обменянный токен device_b предъявлен повторно, после окна гонки — replay
+        h.clock.advance(minutes(1));
         assert!(h.auth.refresh(&device_b.refresh_token).await.is_err());
 
         assert_eq!(
@@ -793,6 +834,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn replay_right_after_rotation_is_a_tab_race_not_theft() {
+        let h = Harness::new();
+        h.users.seed("klai@example.com", "pw", true);
+        let tab = h
+            .auth
+            .login("klai@example.com", &pw("pw"))
+            .await
+            .unwrap()
+            .tokens;
+        let phone = h
+            .auth
+            .login("klai@example.com", &pw("pw"))
+            .await
+            .unwrap()
+            .tokens;
+
+        // вкладка 1 обменяла токен, вкладка 2 через 2 секунды пришла со старым
+        let rotated = h.auth.refresh(&tab.refresh_token).await.unwrap();
+        h.clock.advance(TimeDelta::try_seconds(2).unwrap());
+        assert!(matches!(
+            h.auth.refresh(&tab.refresh_token).await,
+            Err(AuthError::Unauthorized)
+        ));
+
+        // никто не выкинут: и новая пара вкладок, и телефон живы
+        assert!(h.auth.refresh(&rotated.refresh_token).await.is_ok());
+        assert!(h.auth.refresh(&phone.refresh_token).await.is_ok());
+        assert!(
+            !h.audit
+                .actions()
+                .contains(&audit_actions::AUTH_REFRESH_REPLAY)
+        );
+    }
+
+    #[test]
+    fn replay_grace_must_be_shorter_than_access_ttl() {
+        let p = AuthPolicy::default();
+        assert!(p.with_replay_grace(TimeDelta::zero()).is_ok());
+        assert!(p.with_replay_grace(minutes(15)).is_err());
+        assert!(
+            p.with_replay_grace(TimeDelta::try_seconds(-1).unwrap())
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
     async fn replayed_refresh_token_revokes_every_session() {
         let h = Harness::new();
         h.users.seed("klai@example.com", "pw", true);
@@ -810,6 +897,7 @@ mod tests {
             .tokens;
 
         let rotated = h.auth.refresh(&device_a.refresh_token).await.unwrap();
+        h.clock.advance(minutes(1)); // за пределами окна гонки вкладок
 
         // старый токен предъявлен повторно -> компрометация
         assert!(matches!(

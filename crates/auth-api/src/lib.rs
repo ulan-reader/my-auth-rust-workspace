@@ -122,7 +122,14 @@ fn build_cors(origins: &[String]) -> Result<CorsLayer, ConfigError> {
             Method::PATCH,
             Method::DELETE,
         ])
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::HeaderName::from_static(routes::auth::COOKIE_MODE_HEADER),
+        ])
+        // refresh-cookie браузер отправляет кросс-доменно только с этим флагом;
+        // источники — строго из списка, '*' вместе с credentials запрещён
+        .allow_credentials(true)
         .max_age(Duration::from_secs(600)))
 }
 
