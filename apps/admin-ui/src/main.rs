@@ -1,7 +1,8 @@
 mod api;
 mod app;
 mod auth;
-mod pages;
+mod components;
+mod features;
 
 use app::App;
 

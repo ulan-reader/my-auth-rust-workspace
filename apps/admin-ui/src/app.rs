@@ -1,42 +1,43 @@
 use leptos::prelude::*;
 use leptos_router::{
-    components::{Route, Router, Routes},
-    hooks::use_navigate,
+    components::{ParentRoute, Route, Router, Routes},
     path,
 };
 
-use crate::{auth, pages::login::LoginPage, pages::settings::SettingsPage};
-
-#[component]
-fn ProtectedHome() -> impl IntoView {
-    let auth_state = auth::use_auth();
-    let navigate = use_navigate();
-
-    // Effect: если токена нет (включая логаут) — уводим на /login.
-    Effect::new(move |_| {
-        if auth_state.0.get().is_none() {
-            navigate("/login", Default::default());
-        }
-    });
-
-    move || {
-        if auth_state.0.get().is_some() {
-            view! { <SettingsPage /> }.into_any()
-        } else {
-            view! { <p>"Перенаправление..."</p> }.into_any()
-        }
-    }
-}
+use crate::{
+    api,
+    auth::{self, page::LoginPage},
+    components::{
+        layout::{Layout, StartPage},
+        placeholder::ComingSoon,
+    },
+    features::{
+        audit::page::AuditPage, permissions::page::PermissionsPage, roles::page::RolesPage,
+        settings::page::SettingsPage, users::page::UsersPage,
+    },
+};
 
 #[component]
 pub fn App() -> impl IntoView {
-    auth::provide_auth_state();
+    // порядок важен: Api берёт сессию из контекста
+    auth::provide_session();
+    api::provide_api();
 
     view! {
         <Router>
-            <Routes fallback=|| view! { <p>"Страница не найдена"</p> }>
+            <Routes fallback=|| view! { <ComingSoon title="Страница не найдена" /> }>
                 <Route path=path!("/login") view=LoginPage />
-                <Route path=path!("/") view=ProtectedHome />
+
+                // Всё внутри ParentRoute рисуется в Layout (меню + <Outlet/>)
+                // и доступно только после входа.
+                <ParentRoute path=path!("") view=Layout>
+                    <Route path=path!("") view=StartPage />
+                    <Route path=path!("users") view=UsersPage />
+                    <Route path=path!("roles") view=RolesPage  />
+                    <Route path=path!("permissions") view=PermissionsPage />
+                    <Route path=path!("audit") view=AuditPage />
+                    <Route path=path!("settings") view=SettingsPage />
+                </ParentRoute>
             </Routes>
         </Router>
     }
