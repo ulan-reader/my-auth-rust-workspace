@@ -3,6 +3,10 @@ target
 .env
 .env.*
 !.env.example
-apps
+# apps/admin-ui — участник cargo workspace: без его Cargo.toml и исходников
+# cargo не прочитает workspace и сборка сервера упадёт. Исключаем только
+# артефакты сборки фронта.
+apps/*/dist
+apps/*/target
 crates.zip
 deps-info.txt

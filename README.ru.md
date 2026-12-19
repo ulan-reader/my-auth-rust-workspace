@@ -59,8 +59,10 @@ refresh-токенов, журнал аудита и runtime-настройки 
 | `auth-api` | axum-роутер поверх core, DTO, HTTP-коды ошибок, rate-limit, CORS, лёгкий JWT-экстрактор для сторонних сервисов | [crates/auth-api](crates/auth-api/README.ru.md) |
 | `auth-server` | Собирает всё вместе, запускает HTTP, CLI (`jwt-keygen`) | [crates/auth-server](crates/auth-server/README.ru.md) |
 
-`apps/admin-ui` — фронт админки на Leptos (CSR). В workspace не входит,
-собирается отдельно через `trunk` и пока остаётся заготовкой.
+`apps/admin-ui` — фронт админки на Leptos (CSR): пользователи, роли и их
+назначение, права, журнал аудита, настройки. Входит в workspace (лежит внутри его
+папки), но в образ сервера не попадает; запускается через `trunk serve` в
+`apps/admin-ui` (http://localhost:3000).
 
 ## Быстрый старт (Docker)
 
@@ -263,7 +265,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/src:ro" -v //var/run/docker.so
 каждое несовместимое изменение перечислено в [CHANGELOG.ru.md](CHANGELOG.ru.md).
 Юнит-тесты на in-memory заглушках и интеграционные на настоящем Postgres
 (`testcontainers`) покрывают ядро и хранилище; у HTTP-слоя своих тестов пока нет.
-`apps/admin-ui` — заготовка.
+У `apps/admin-ui` автотестов тоже пока нет.
 
 Пока не сделано: подтверждение email и сброс пароля, блокировка аккаунта после
 неудачных входов, список своих сессий, OpenAPI-описание, хранение аудита по сроку.

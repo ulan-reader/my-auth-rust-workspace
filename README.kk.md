@@ -59,8 +59,10 @@ refresh-токендері ротацияланатын сессиялар, ау
 | `auth-api` | core үстіндегі axum-роутер, DTO, HTTP қате кодтары, rate-limit, CORS, басқа сервистерге арналған жеңіл JWT-экстрактор | [crates/auth-api](crates/auth-api/README.kk.md) |
 | `auth-server` | Бәрін біріктіреді, HTTP-ны іске қосады, CLI (`jwt-keygen`) | [crates/auth-server](crates/auth-server/README.kk.md) |
 
-`apps/admin-ui` — Leptos (CSR) негізіндегі әкімші интерфейсі. Ол workspace-ке
-кірмейді, `trunk` арқылы бөлек жиналады және әзірге дайындама күйінде.
+`apps/admin-ui` — Leptos (CSR) негізіндегі әкімші интерфейсі: пайдаланушылар,
+рөлдер және оларды тағайындау, құқықтар, аудит журналы, баптаулар. Ол workspace
+мүшесі (оның қалтасында жатыр), бірақ сервер образына кірмейді; `apps/admin-ui`
+ішінде `trunk serve` арқылы іске қосылады (http://localhost:3000).
 
 ## Жылдам бастау (Docker)
 
@@ -266,7 +268,7 @@ MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/src:ro" -v //var/run/docker.so
 өзгеруі мүмкін; әр үйлесімсіз өзгеріс [CHANGELOG.kk.md](CHANGELOG.kk.md) ішінде
 көрсетілген. In-memory жалғандарындағы юнит-тесттер мен нақты Postgres-тегі
 (`testcontainers`) интеграциялық тесттер ядро мен қойманы қамтиды; HTTP қабатының
-өз тесттері әзірге жоқ. `apps/admin-ui` — дайындама.
+өз тесттері әзірге жоқ. `apps/admin-ui` үшін де автотесттер әзірге жоқ.
 
 Әзірге жасалмаған: email растау және құпиясөзді қалпына келтіру, сәтсіз
 кірулерден кейін аккаунтты бұғаттау, өз сессияларыңыздың тізімі, OpenAPI

@@ -58,8 +58,10 @@ same ports (`crates/auth-core/src/ports.rs`).
 | `auth-api` | axum router over core, DTOs, HTTP error codes, rate limit, CORS, a light JWT extractor for other services | [crates/auth-api](crates/auth-api/README.md) |
 | `auth-server` | Wires everything, runs HTTP, CLI (`jwt-keygen`) | [crates/auth-server](crates/auth-server/README.md) |
 
-`apps/admin-ui` is an admin front end on Leptos (CSR). It is not part of the
-workspace, is built separately with `trunk` and is still a stub.
+`apps/admin-ui` is the admin front end on Leptos (CSR): users, roles and their
+assignment, permissions, audit log, settings. It is a workspace member (it lives
+inside the workspace folder) but is not part of the server image; run it with
+`trunk serve` in `apps/admin-ui` (http://localhost:3000).
 
 ## Quick start (Docker)
 
@@ -263,7 +265,7 @@ Version 0.2.0, pre-1.0: the API of the crates may still change between minor
 versions; every breaking change is listed in [CHANGELOG.md](CHANGELOG.md). Unit
 tests on in-memory fakes and integration tests on a real Postgres
 (`testcontainers`) cover the core and the storage; the HTTP layer has no tests
-of its own yet. `apps/admin-ui` is a stub.
+of its own yet; `apps/admin-ui` has no automated tests either.
 
 Not done yet: email verification and password reset, per-account lockout after
 failed logins, a list of own sessions, an OpenAPI description, audit retention.
