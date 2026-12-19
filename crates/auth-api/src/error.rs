@@ -17,7 +17,9 @@ impl IntoResponse for ApiError {
             AuthError::NotFound => StatusCode::NOT_FOUND,
             AuthError::Conflict => StatusCode::CONFLICT,
             AuthError::Validation(_) => StatusCode::BAD_REQUEST,
-            AuthError::InvalidCredentials | AuthError::Unauthorized => StatusCode::UNAUTHORIZED,
+            AuthError::InvalidCredentials
+            | AuthError::Unauthorized
+            | AuthError::TwoFactorRequired => StatusCode::UNAUTHORIZED,
             AuthError::AccountDisabled | AuthError::Forbidden | AuthError::EmailNotVerified => {
                 StatusCode::FORBIDDEN
             }

@@ -20,6 +20,7 @@ pub(crate) struct UserRow {
     email_verified: bool,
     failed_logins: i32,
     locked_until: Option<chrono::DateTime<chrono::Utc>>,
+    two_factor_enabled: bool,
 }
 
 impl UserRow {
@@ -36,6 +37,7 @@ impl UserRow {
             email_verified: self.email_verified,
             failed_logins: u32::try_from(self.failed_logins).unwrap_or(0),
             locked_until: self.locked_until,
+            two_factor_enabled: self.two_factor_enabled,
         })
     }
 }
@@ -55,7 +57,7 @@ impl UserRepository for PgUserRepository {
     #[instrument(skip(self), err)]
     async fn find_by_id(&self, id: UserId) -> Result<Option<User>> {
         let row: Option<UserRow> =
-            sqlx::query_as("select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until from users where id = $1")
+            sqlx::query_as("select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until, exists(select 1 from user_totp t where t.user_id = users.id and t.confirmed_at is not null) as two_factor_enabled from users where id = $1")
                 .bind(id.0)
                 .fetch_optional(&self.pool)
                 .await
@@ -66,7 +68,7 @@ impl UserRepository for PgUserRepository {
     #[instrument(skip_all, err)]
     async fn find_credentials_by_email(&self, email: &Email) -> Result<Option<UserCredentials>> {
         let row: Option<UserRow> = sqlx::query_as(
-            "select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until from users where email = $1"
+            "select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until, exists(select 1 from user_totp t where t.user_id = users.id and t.confirmed_at is not null) as two_factor_enabled from users where email = $1"
         )
         .bind(email.as_str())
         .fetch_optional(&self.pool)
@@ -103,7 +105,7 @@ impl UserRepository for PgUserRepository {
 
         let rows: Vec<UserRow> = sqlx::query_as(
             r#"
-            select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until
+            select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until, exists(select 1 from user_totp t where t.user_id = users.id and t.confirmed_at is not null) as two_factor_enabled
             from users
             where (
                 $1::text is null
@@ -137,7 +139,7 @@ impl UserRepository for PgUserRepository {
             r#"
             insert into users (email, password_hash, first_name, second_name)
             values ($1, $2, $3, $4)
-            returning id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until
+            returning id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until, exists(select 1 from user_totp t where t.user_id = users.id and t.confirmed_at is not null) as two_factor_enabled
             "#,
         )
         .bind(new.email.as_str())
@@ -157,7 +159,7 @@ impl UserRepository for PgUserRepository {
             r#"
             update users set email = $1, first_name = $2, second_name = $3
             where id = $4
-            returning id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until
+            returning id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until, exists(select 1 from user_totp t where t.user_id = users.id and t.confirmed_at is not null) as two_factor_enabled
             "#,
         )
         .bind(upd.email.as_str())

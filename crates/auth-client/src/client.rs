@@ -5,9 +5,9 @@ use std::{
 };
 
 use auth_types::{
-    COOKIE_MODE_HEADER, ForgotPasswordRequest, LoginRequest, MyPermissionsResponse,
-    ResendVerificationRequest, ResetPasswordRequest, Secret, SessionDto, TokenPairDto, UserDto,
-    VerifyEmailRequest,
+    COOKIE_MODE_HEADER, ForgotPasswordRequest, LoginChallengeDto, LoginRequest,
+    LoginTwoFactorRequest, MyPermissionsResponse, ResendVerificationRequest, ResetPasswordRequest,
+    Secret, SessionDto, TokenPairDto, UserDto, VerifyEmailRequest,
 };
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use gloo_net::http::{Method, Request, RequestBuilder, Response};
@@ -27,6 +27,23 @@ struct Inner {
     base_url: String,
     store: Box<dyn TokenStore>,
     listeners: Mutex<Vec<Listener>>,
+}
+
+/// Итог `AuthClient::login`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoginStep {
+    /// Вошли, токен сохранён.
+    Done,
+    /// Пароль верный, нужен код 2FA: `login_two_factor(challenge, code)`.
+    TwoFactor { challenge: String },
+}
+
+/// `/auth/login` отвечает либо токенами, либо (2FA) токеном шага.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum LoginResponse {
+    Tokens(TokenPairDto),
+    Challenge(LoginChallengeDto),
 }
 
 /// Клиент сервиса авторизации. Дешёвый `Clone` (внутри `Arc`), `Send + Sync`.
@@ -102,12 +119,32 @@ impl AuthClient {
 
 impl AuthClient {
     /// Вход. Access-токен сохраняется в хранилище, refresh — в httpOnly-cookie.
-    pub async fn login(&self, email: &str, password: &str) -> Result<(), ClientError> {
+    ///
+    /// Если у пользователя включена 2FA, сессии ещё нет: вернётся
+    /// `LoginStep::TwoFactor` — спросите код и вызовите `login_two_factor`.
+    pub async fn login(&self, email: &str, password: &str) -> Result<LoginStep, ClientError> {
         let body = LoginRequest {
             email: email.to_owned(),
             password: Secret::new(password),
         };
-        let pair: TokenPairDto = self.post_auth("/auth/login", Some(&body)).await?;
+        match self.post_auth("/auth/login", Some(&body)).await? {
+            LoginResponse::Tokens(pair) => {
+                self.set_token(&pair.access_token);
+                Ok(LoginStep::Done)
+            }
+            LoginResponse::Challenge(c) => Ok(LoginStep::TwoFactor {
+                challenge: c.challenge,
+            }),
+        }
+    }
+
+    /// Второй шаг входа: код из приложения-аутентификатора или резервный код.
+    pub async fn login_two_factor(&self, challenge: &str, code: &str) -> Result<(), ClientError> {
+        let body = LoginTwoFactorRequest {
+            challenge: Secret::new(challenge),
+            code: Secret::new(code),
+        };
+        let pair: TokenPairDto = self.post_auth("/auth/login/2fa", Some(&body)).await?;
         self.set_token(&pair.access_token);
         Ok(())
     }

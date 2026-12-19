@@ -20,6 +20,7 @@ mod roles;
 mod secret;
 mod settings;
 mod setup;
+mod two_factor;
 mod users;
 
 pub use audit::{AuditDto, AuditQuery};
@@ -36,6 +37,10 @@ pub use roles::{
 pub use secret::Secret;
 pub use settings::{EmailVerificationMode, SettingsDto, UpdateSettingsRequest};
 pub use setup::{SetupRequest, SetupStatusDto};
+pub use two_factor::{
+    BackupCodesDto, DisableTwoFactorRequest, LoginChallengeDto, LoginTwoFactorRequest,
+    TotpSetupDto, TwoFactorCodeRequest, TwoFactorStatusDto,
+};
 pub use users::{
     CreateUserRequest, RoleAssignmentDto, SessionDto, SetActiveRequest, SetPasswordRequest,
     UpdateUserRequest, UserDto,

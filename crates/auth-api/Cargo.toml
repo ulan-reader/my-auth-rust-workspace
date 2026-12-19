@@ -29,6 +29,7 @@ tower_governor = "0.8"
 governor = "0.10"
 tracing-opentelemetry.workspace = true
 tokio = { workspace = true, features = ["rt", "time"] }
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 
 [dev-dependencies]
 auth-core = { workspace = true, features = ["testing"] }

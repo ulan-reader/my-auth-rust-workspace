@@ -563,6 +563,9 @@ pub trait Mailer: Send + Sync {
 pub enum EmailTokenPurpose {
     PasswordReset,
     EmailVerification,
+    /// Пароль верный, ждём код второго фактора (не письмо — но тот же механизм
+    /// одноразового токена с коротким сроком).
+    LoginChallenge,
 }
 
 impl EmailTokenPurpose {
@@ -570,6 +573,7 @@ impl EmailTokenPurpose {
         match self {
             Self::PasswordReset => "password_reset",
             Self::EmailVerification => "email_verification",
+            Self::LoginChallenge => "login_2fa",
         }
     }
 }
@@ -599,6 +603,15 @@ pub trait EmailTokenRepository: Send + Sync {
         now: DateTime<Utc>,
     ) -> Result<()>;
 
+    /// Действующий токен без пометки «использован» — для шага входа с кодом 2FA:
+    /// неверный код не должен сжигать вход, повтор ограничен блокировкой за перебор.
+    async fn find_valid(
+        &self,
+        hash: &TokenHash,
+        purpose: EmailTokenPurpose,
+        now: DateTime<Utc>,
+    ) -> Result<Option<UserId>>;
+
     /// Атомарно находит и помечает использованным. `None` — токена нет,
     /// он просрочен или уже использован (повторный клик по ссылке).
     async fn consume(
@@ -608,6 +621,85 @@ pub trait EmailTokenRepository: Send + Sync {
         purpose: EmailTokenPurpose,
         now: DateTime<Utc>,
     ) -> Result<Option<UserId>>;
+}
+
+// ===================== ДВУХФАКТОРНАЯ АУТЕНТИФИКАЦИЯ (TOTP) =====================
+
+/// TOTP пользователя. Секрет хранится зашифрованным (`TotpCrypto::encrypt`).
+#[derive(Debug, Clone)]
+pub struct TotpRecord {
+    pub user_id: UserId,
+    pub secret_encrypted: String,
+    /// `false` — секрет выдан, но первый код ещё не введён: 2FA не включена.
+    pub confirmed: bool,
+}
+
+#[async_trait]
+pub trait TwoFactorRepository: Send + Sync {
+    async fn find(&self, user: UserId) -> Result<Option<TotpRecord>>;
+
+    /// Новый неподтверждённый секрет (заменяет прежний неподтверждённый).
+    async fn save_pending(
+        &self,
+        tx: &mut dyn Tx,
+        user: UserId,
+        secret_encrypted: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()>;
+
+    /// Первый верный код: 2FA включена. `step` — шаг TOTP этого кода.
+    async fn confirm(
+        &self,
+        tx: &mut dyn Tx,
+        user: UserId,
+        step: i64,
+        now: DateTime<Utc>,
+    ) -> Result<()>;
+
+    /// Запомнить использованный шаг, только если он новее прежнего. `false` —
+    /// код этого шага уже был (повтор перехваченного кода).
+    async fn advance_step(&self, tx: &mut dyn Tx, user: UserId, step: i64) -> Result<bool>;
+
+    /// Выключить 2FA: секрет и резервные коды удаляются.
+    async fn delete(&self, tx: &mut dyn Tx, user: UserId) -> Result<()>;
+
+    /// Заменить все резервные коды новыми (хранятся только хеши).
+    async fn replace_backup_codes(
+        &self,
+        tx: &mut dyn Tx,
+        user: UserId,
+        hashes: &[TokenHash],
+    ) -> Result<()>;
+
+    /// Погасить резервный код. `false` — такого неиспользованного кода нет.
+    async fn use_backup_code(
+        &self,
+        tx: &mut dyn Tx,
+        user: UserId,
+        hash: &TokenHash,
+        now: DateTime<Utc>,
+    ) -> Result<bool>;
+
+    async fn backup_codes_left(&self, user: UserId) -> Result<u32>;
+}
+
+/// Криптография TOTP: секреты, проверка кодов, шифрование секрета для хранения.
+pub trait TotpCrypto: Send + Sync {
+    /// Настроено ли (есть ключ шифрования). Без него 2FA не включить.
+    fn is_available(&self) -> bool;
+
+    /// Новый случайный секрет в base32 — его показывают в приложении-аутентификаторе.
+    fn generate_secret(&self) -> Result<SecretString>;
+
+    /// Шаг TOTP, которому соответствует `code` (с допуском ±1 шаг на рассинхрон часов),
+    /// или `None`, если код неверный.
+    fn verify(&self, secret: &SecretString, code: &str, now: DateTime<Utc>) -> Option<i64>;
+
+    fn encrypt(&self, secret: &SecretString) -> Result<String>;
+    fn decrypt(&self, encrypted: &str) -> Result<SecretString>;
+
+    /// Резервный код вида `abcd-efgh`.
+    fn backup_code(&self) -> Result<SecretString>;
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ mod roles;
 mod sessions;
 mod settings;
 mod setup;
+mod two_factor;
 mod tx;
 mod users;
 
@@ -26,5 +27,6 @@ pub use setup::PgSetupRepository;
 /// Реэкспорт, чтобы `auth-server` не тащил `sqlx` явной зависимостью только
 /// для аннотации типа (например, в сигнатуре health-check функции).
 pub use sqlx::PgPool;
+pub use two_factor::PgTwoFactorRepository;
 pub use tx::PgUnitOfWork;
 pub use users::PgUserRepository;

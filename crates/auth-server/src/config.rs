@@ -15,6 +15,27 @@ pub struct SetupConfig {
     pub token: Option<SecretString>,
 }
 
+/// Двухфакторная аутентификация (TOTP).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct TwoFactorConfig {
+    /// Ключ шифрования секретов TOTP в БД: base64 от 32 байт
+    /// (`openssl rand -base64 32`, `AUTH__TWO_FACTOR__ENCRYPTION_KEY`).
+    /// Не задан — включить 2FA нельзя. Сменить ключ = сломать уже включённые 2FA.
+    pub encryption_key: Option<SecretString>,
+    /// Название в приложении-аутентификаторе.
+    pub issuer: String,
+}
+
+impl Default for TwoFactorConfig {
+    fn default() -> Self {
+        Self {
+            encryption_key: None,
+            issuer: "Auth".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct ServerConfig {
     pub bind: SocketAddr,
@@ -98,4 +119,6 @@ pub struct AppConfig {
     /// Почта для сброса пароля/подтверждения email. Нет секции — выключено.
     #[serde(default)]
     pub mail: Option<auth_mail::MailConfig>,
+    #[serde(default)]
+    pub two_factor: TwoFactorConfig,
 }

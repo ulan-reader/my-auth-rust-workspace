@@ -14,7 +14,8 @@ use auth_core::{
     ports::PermissionRepository,
     service::{
         AccessService, AuditService, AuthPolicy, AuthService, EmailLinks, EmailVerificationService,
-        PasswordResetService, Ports, RoleService, SettingsService, SetupService, UserService,
+        PasswordResetService, Ports, RoleService, SettingsService, SetupService, TwoFactorService,
+        UserService,
     },
 };
 use axum::{
@@ -38,6 +39,7 @@ pub struct ApiState {
     pub audit: AuditService,
     pub password_reset: PasswordResetService,
     pub email_verification: EmailVerificationService,
+    pub two_factor: TwoFactorService,
 }
 
 impl ApiState {
@@ -47,8 +49,10 @@ impl ApiState {
         setup_token: Option<SecretString>,
         email_links: Option<EmailLinks>,
     ) -> Self {
+        let auth = AuthService::from_ports(ports, policy);
         Self {
-            auth: AuthService::from_ports(ports, policy),
+            two_factor: TwoFactorService::from_ports(ports, auth.clone(), "Auth"),
+            auth,
             users: UserService::from_ports(ports),
             roles: RoleService::from_ports(ports),
             access: AccessService::from_ports(ports),

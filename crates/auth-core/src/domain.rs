@@ -238,6 +238,8 @@ pub struct User {
     pub failed_logins: u32,
     /// Вход запрещён до этого момента — защита от перебора пароля.
     pub locked_until: Option<DateTime<Utc>>,
+    /// Включена двухфакторная аутентификация (TOTP подтверждён).
+    pub two_factor_enabled: bool,
 }
 
 impl User {

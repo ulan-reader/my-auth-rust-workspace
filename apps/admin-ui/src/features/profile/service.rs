@@ -1,6 +1,9 @@
 //! Запросы раздела «Мой профиль» — всё про текущего пользователя (`/auth/me*`).
 
-use auth_types::{ChangePasswordRequest, ChangePasswordResponse, SessionDto, UserDto};
+use auth_types::{
+    BackupCodesDto, ChangePasswordRequest, ChangePasswordResponse, DisableTwoFactorRequest,
+    SessionDto, TotpSetupDto, TwoFactorCodeRequest, TwoFactorStatusDto, UserDto,
+};
 
 use crate::api::{use_api, Api, ApiError, Method};
 
@@ -36,6 +39,44 @@ impl ProfileService {
             .send(Method::POST, "/auth/me/password", &body)
             .await?;
         Ok(resp.other_sessions_revoked)
+    }
+
+    pub async fn two_factor(&self) -> Result<TwoFactorStatusDto, ApiError> {
+        self.api.get("/auth/me/2fa").await
+    }
+
+    /// Новый секрет и QR-код. 2FA включится после `enable_two_factor` с первым кодом.
+    pub async fn setup_two_factor(&self) -> Result<TotpSetupDto, ApiError> {
+        self.api.send(Method::POST, "/auth/me/2fa/setup", &()).await
+    }
+
+    /// Возвращает резервные коды — показать один раз.
+    pub async fn enable_two_factor(&self, code: &str) -> Result<Vec<String>, ApiError> {
+        let body = TwoFactorCodeRequest { code: code.into() };
+        let resp: BackupCodesDto = self
+            .api
+            .send(Method::POST, "/auth/me/2fa/enable", &body)
+            .await?;
+        Ok(resp.codes)
+    }
+
+    pub async fn disable_two_factor(&self, password: &str, code: &str) -> Result<(), ApiError> {
+        let body = DisableTwoFactorRequest {
+            password: password.into(),
+            code: code.into(),
+        };
+        self.api
+            .send(Method::POST, "/auth/me/2fa/disable", &body)
+            .await
+    }
+
+    pub async fn new_backup_codes(&self, code: &str) -> Result<Vec<String>, ApiError> {
+        let body = TwoFactorCodeRequest { code: code.into() };
+        let resp: BackupCodesDto = self
+            .api
+            .send(Method::POST, "/auth/me/2fa/backup-codes", &body)
+            .await?;
+        Ok(resp.codes)
     }
 
     pub async fn sessions(&self) -> Result<Vec<SessionDto>, ApiError> {

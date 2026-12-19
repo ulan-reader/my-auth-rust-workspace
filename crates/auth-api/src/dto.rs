@@ -44,6 +44,7 @@ impl ToDto for UserWithRoles {
             is_active: self.user.is_active,
             email_verified: self.user.email_verified,
             locked_until: self.user.locked_until,
+            two_factor_enabled: self.user.two_factor_enabled,
             roles: self.roles.into_iter().map(ToDto::to_dto).collect(),
         }
     }

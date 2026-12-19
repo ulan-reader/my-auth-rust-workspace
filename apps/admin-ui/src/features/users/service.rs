@@ -68,6 +68,11 @@ impl UsersService {
             .await
     }
 
+    /// Сбросить 2FA (потерял телефон и резервные коды).
+    pub async fn reset_two_factor(&self, id: i64) -> Result<(), ApiError> {
+        self.api.delete(&format!("/users/{id}/2fa")).await
+    }
+
     /// Снять временную блокировку за перебор пароля.
     pub async fn unlock(&self, id: i64) -> Result<(), ApiError> {
         self.api

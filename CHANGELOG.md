@@ -11,6 +11,16 @@ the minor version.
 
 ### Added
 
+- **Two-factor authentication (TOTP).** Codes from any authenticator app (RFC 6238)
+  plus 10 one-time backup codes (stored hashed). Setup via QR code (`POST /auth/me/2fa/setup`,
+  `/enable`), `GET /auth/me/2fa`, `/disable` (password + code), `/backup-codes`. Login with
+  2FA: `POST /auth/login` answers `202 {two_factor_required, challenge}`, then
+  `POST /auth/login/2fa`. Each TOTP step is accepted once; wrong codes count towards the
+  account lockout. Secrets are encrypted with AES-256-GCM using
+  `two_factor.encryption_key` from config (not stored in the DB). Admins: `DELETE /users/{id}/2fa`.
+  `UserDto.two_factor_enabled`; `auth-client` `login` returns `LoginStep`, plus
+  `login_two_factor`. Admin UI: second login step, 2FA card in «My profile», badge and reset.
+
 - **«My devices».** Sessions remember the login time, User-Agent and IP; on refresh
   rotation they carry over, so one device stays one row. `GET /auth/me/sessions`
   (current one marked), `DELETE /auth/me/sessions/{id}`; admins: `GET /users/{id}/sessions`,

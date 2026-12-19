@@ -28,6 +28,9 @@ pub struct UserDto {
     /// тогда блокировка уже истекла.
     #[serde(default)]
     pub locked_until: Option<DateTime<Utc>>,
+    /// Включена двухфакторная аутентификация.
+    #[serde(default)]
+    pub two_factor_enabled: bool,
     pub roles: Vec<RoleAssignmentDto>,
 }
 
@@ -151,6 +154,7 @@ mod tests {
             is_active: true,
             email_verified: true,
             locked_until: None,
+            two_factor_enabled: false,
             roles: Vec::new(),
         }
     }

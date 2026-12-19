@@ -13,12 +13,14 @@ use auth_core::{
     ports::{Mailer, SessionRepository, UnitOfWork},
     service::{EmailLinks, Ports},
 };
-use auth_crypto::{Argon2PasswordHasher, Jwks, JwtCodec, Sha256RefreshTokenProvider};
+use auth_crypto::{
+    AesTotpCrypto, Argon2PasswordHasher, Jwks, JwtCodec, Sha256RefreshTokenProvider,
+};
 use auth_mail::{DisabledMailer, SmtpMailer};
 use auth_postgres::{
     PgAssignmentRepository, PgAuditRepository, PgEmailTokenRepository, PgPermissionRepository,
     PgPool, PgRoleRepository, PgSessionRepository, PgSettingsRepository, PgSetupRepository,
-    PgUnitOfWork, PgUserRepository,
+    PgTwoFactorRepository, PgUnitOfWork, PgUserRepository,
 };
 use axum::{Json, Router, http::StatusCode, routing::get};
 use chrono::{TimeDelta, Utc};
@@ -116,7 +118,12 @@ async fn main() -> anyhow::Result<()> {
         uow: Arc::new(PgUnitOfWork::new(pool.clone())),
         audit: Arc::new(PgAuditRepository::new(pool.clone())),
         mailer,
-        email_tokens: Arc::new(PgEmailTokenRepository::new()),
+        email_tokens: Arc::new(PgEmailTokenRepository::new(pool.clone())),
+        two_factor: Arc::new(PgTwoFactorRepository::new(pool.clone())),
+        totp: Arc::new(
+            AesTotpCrypto::new(cfg.two_factor.encryption_key.as_ref())
+                .context("two_factor.encryption_key")?,
+        ),
     };
 
     let policy = cfg.auth.build().context("auth policy")?;
@@ -125,7 +132,11 @@ async fn main() -> anyhow::Result<()> {
     {
         bail!("setup.token: минимум 32 символа");
     }
-    let state = ApiState::from_ports(&ports, policy, cfg.setup.token.clone(), email_links);
+    let mut state = ApiState::from_ports(&ports, policy, cfg.setup.token.clone(), email_links);
+    state.two_factor = state.two_factor.with_issuer(cfg.two_factor.issuer.clone());
+    if cfg.two_factor.encryption_key.is_none() {
+        info!("two_factor.encryption_key не задан — двухфакторная аутентификация недоступна");
+    }
     let app = auth_api::router(state, &cfg.api)
         .context("конфиг api")?
         .merge(jwks_router(jwt_codec))

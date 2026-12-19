@@ -8,6 +8,7 @@ mod password_reset;
 mod roles;
 mod settings;
 mod setup;
+mod two_factor;
 mod users;
 
 use std::sync::Arc;
@@ -15,19 +16,22 @@ use std::sync::Arc;
 use crate::ports::{
     AccessTokenCodec, AssignmentRepository, AuditRepository, Clock, EmailTokenRepository, Mailer,
     PasswordHasher, PermissionRepository, RefreshTokenProvider, RoleRepository, SessionRepository,
-    SettingsRepository, SetupRepository, UnitOfWork, UserRepository,
+    SettingsRepository, SetupRepository, TotpCrypto, TwoFactorRepository, UnitOfWork,
+    UserRepository,
 };
 
 pub use access::{AccessService, admin_permissions};
 pub use audit::{AuditService, audit_actions};
 pub use auth::{
-    AuthContext, AuthPolicy, AuthService, LoginResult, RegisterInput, RegisterResult, TokenPair,
+    AuthContext, AuthPolicy, AuthService, LoginOutcome, LoginResult, RegisterInput, RegisterResult,
+    TokenPair,
 };
 pub use email_verification::EmailVerificationService;
 pub use password_reset::{EmailLinks, PasswordResetService};
 pub use roles::{AssignRole, CreateRole, RoleService, UpdateRole};
 pub use settings::SettingsService;
 pub use setup::{SetupInput, SetupService};
+pub use two_factor::{TotpSetup, TwoFactorService, TwoFactorStatus};
 pub use users::{CreateUser, UpdateUser, UserService, UserWithRoles};
 
 /// Все порты разом. Собирается один раз в composition root (auth-server)
@@ -49,4 +53,6 @@ pub struct Ports {
     pub audit: Arc<dyn AuditRepository>,
     pub mailer: Arc<dyn Mailer>,
     pub email_tokens: Arc<dyn EmailTokenRepository>,
+    pub two_factor: Arc<dyn TwoFactorRepository>,
+    pub totp: Arc<dyn TotpCrypto>,
 }

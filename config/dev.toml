@@ -23,3 +23,9 @@ from = "Auth <no-reply@localhost>"
 # куда ведут ссылки из писем; {token} — одноразовый токен
 reset_password = "http://localhost:3000/reset-password?token={token}"
 verify_email = "http://localhost:3000/verify-email?token={token}"
+
+# Только для разработки! В проде — свой ключ через AUTH__TWO_FACTOR__ENCRYPTION_KEY
+# (openssl rand -base64 32). Смена ключа ломает уже включённые 2FA.
+[two_factor]
+encryption_key = "CTUZJEKTr+bY+bV0XkvBu9G7/5kfE5QmoVtIT3ESHRE="
+issuer = "Auth (dev)"

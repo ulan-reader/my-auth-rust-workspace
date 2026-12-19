@@ -486,3 +486,78 @@ async fn my_sessions_show_device_and_ip() {
         "сессия закрыта — токен больше не работает"
     );
 }
+
+#[tokio::test]
+async fn two_factor_login_in_two_steps() {
+    use auth_core::{ports::Clock as _, testing::FakeTotp};
+
+    let h = Harness::new();
+    h.users.seed(EMAIL, PASSWORD, true);
+    let app = app(&h);
+    let (_, _, login) = send(
+        &app,
+        request(Method::POST, "/auth/login", &[], Some(login_body())),
+    )
+    .await;
+    let bearer = format!("Bearer {}", login["access_token"].as_str().unwrap());
+    let auth = [("authorization", bearer.as_str())];
+
+    let (status, _, setup) = send(
+        &app,
+        request(Method::POST, "/auth/me/2fa/setup", &auth, None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(setup["qr_svg"].as_str().unwrap().contains("<svg"));
+
+    let code = FakeTotp::code_at(h.clock.now());
+    let (status, _, codes) = send(
+        &app,
+        request(
+            Method::POST,
+            "/auth/me/2fa/enable",
+            &auth,
+            Some(json!({ "code": code })),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(codes["codes"].as_array().unwrap().len(), 10);
+    h.clock.advance(chrono::TimeDelta::try_seconds(30).unwrap());
+
+    // пароль верный — но токенов нет, только шаг «введите код»
+    let (status, _, step) = send(
+        &app,
+        request(Method::POST, "/auth/login", &[], Some(login_body())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(step["two_factor_required"], true);
+    assert!(step.get("access_token").is_none());
+    let challenge = step["challenge"].as_str().unwrap().to_owned();
+
+    let (status, _, _) = send(
+        &app,
+        request(
+            Method::POST,
+            "/auth/login/2fa",
+            &[],
+            Some(json!({ "challenge": challenge, "code": "000000" })),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, _, tokens) = send(
+        &app,
+        request(
+            Method::POST,
+            "/auth/login/2fa",
+            &[],
+            Some(json!({ "challenge": challenge, "code": FakeTotp::code_at(h.clock.now()) })),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(tokens["access_token"].is_string());
+}

@@ -166,6 +166,23 @@ pub struct LoginResult {
     pub tokens: TokenPair,
 }
 
+/// Итог проверки пароля.
+pub enum LoginOutcome {
+    Done(LoginResult),
+    /// Пароль верный, включена 2FA: нужен код (`TwoFactorService::start_challenge`).
+    SecondFactor(User),
+}
+
+impl LoginOutcome {
+    /// Для тестов и простых случаев: токены, если второй фактор не нужен.
+    pub fn into_done(self) -> Option<LoginResult> {
+        match self {
+            Self::Done(r) => Some(r),
+            Self::SecondFactor(_) => None,
+        }
+    }
+}
+
 pub struct RegisterResult {
     pub user: User,
     /// `None` — режим `Block`: войти можно только после подтверждения email.
@@ -255,18 +272,27 @@ impl AuthService {
     /// `InvalidCredentials`, а на «пустых» ветках делается `verify_dummy`, чтобы
     /// время ответа не выдавало, существует ли адрес. `AccountDisabled` отдаётся
     #[instrument(skip_all, fields(user_id = tracing::field::Empty), err(level = Level::WARN))]
+    ///
+    /// Если у пользователя включена 2FA — `TwoFactorRequired`: нужен `login_from`
+    /// и второй шаг через `TwoFactorService`.
     pub async fn login(&self, email: &str, password: &SecretString) -> Result<LoginResult> {
-        self.login_from(email, password, &ClientInfo::default())
-            .await
+        match self
+            .login_from(email, password, &ClientInfo::default())
+            .await?
+        {
+            LoginOutcome::Done(res) => Ok(res),
+            LoginOutcome::SecondFactor(_) => Err(AuthError::TwoFactorRequired),
+        }
     }
 
-    /// То же, что `login`, но запоминает устройство и IP в сессии.
+    /// То же, что `login`, но запоминает устройство и IP в сессии, а при
+    /// включённой 2FA возвращает `SecondFactor` вместо токенов.
     pub async fn login_from(
         &self,
         email: &str,
         password: &SecretString,
         client: &ClientInfo,
-    ) -> Result<LoginResult> {
+    ) -> Result<LoginOutcome> {
         let Ok(email) = Email::parse(email) else {
             self.hasher.verify_dummy(password).await;
             return Err(AuthError::InvalidCredentials);
@@ -297,24 +323,35 @@ impl AuthService {
         {
             return Err(AuthError::EmailNotVerified);
         }
+        // пароль верный, но без кода из приложения сессии нет; счётчик неудач
+        // обнулится только после верного кода
+        if creds.user.two_factor_enabled {
+            return Ok(LoginOutcome::SecondFactor(creds.user));
+        }
 
+        Ok(LoginOutcome::Done(
+            self.complete_login(creds.user, client).await?,
+        ))
+    }
+
+    /// Все проверки пройдены: сессия, обнуление счётчика неудач, запись в журнал.
+    /// Только для этого крейта — снаружи это был бы вход без пароля.
+    pub(crate) async fn complete_login(
+        &self,
+        user: User,
+        client: &ClientInfo,
+    ) -> Result<LoginResult> {
         // Неудачные входы в журнал не пишем: каждый такой запрос открывал бы транзакцию
         // на чужой ввод. От перебора защищает лимит запросов, следы есть в логах (WARN).
         let mut tx = self.uow.begin().await?;
-        if creds.user.failed_logins > 0 || creds.user.locked_until.is_some() {
-            self.users
-                .clear_login_failures(&mut *tx, creds.user.id)
-                .await?;
+        if user.failed_logins > 0 || user.locked_until.is_some() {
+            self.users.clear_login_failures(&mut *tx, user.id).await?;
         }
-        let tokens = self.start_session(&mut *tx, creds.user.id, client).await?;
-        let user_id = creds.user.id;
-        let event = Self::user_event(Some(user_id), audit_actions::AUTH_LOGIN, user_id);
+        let tokens = self.start_session(&mut *tx, user.id, client).await?;
+        let event = Self::user_event(Some(user.id), audit_actions::AUTH_LOGIN, user.id);
         self.audit.record(&mut *tx, &event).await?;
         tx.commit().await?;
-        Ok(LoginResult {
-            user: creds.user,
-            tokens,
-        })
+        Ok(LoginResult { user, tokens })
     }
 
     /// Обновление токенов по refresh-токену, с ротацией.
@@ -641,7 +678,7 @@ impl AuthService {
 
     /// Считает неверный пароль; на каждом `lockout_threshold`-м — блокировка с записью
     /// в журнал (транзакцию открываем только тогда, а не на каждую неудачу).
-    async fn on_failed_login(&self, user: &User, now: DateTime<Utc>) -> Result<()> {
+    pub(crate) async fn on_failed_login(&self, user: &User, now: DateTime<Utc>) -> Result<()> {
         let threshold = self.policy.lockout_threshold();
         if threshold == 0 {
             return Ok(());
@@ -1402,12 +1439,16 @@ mod register_tests {
                 .auth
                 .login_from("dev@example.com", &pw, &laptop)
                 .await
+                .unwrap()
+                .into_done()
                 .unwrap();
             h.clock.advance(TimeDelta::try_minutes(1).unwrap());
             let second = h
                 .auth
                 .login_from("dev@example.com", &pw, &phone)
                 .await
+                .unwrap()
+                .into_done()
                 .unwrap();
 
             // обновление токенов на ноутбуке: новая строка, но то же устройство и время входа

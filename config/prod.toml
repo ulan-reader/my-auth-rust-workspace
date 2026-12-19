@@ -8,6 +8,8 @@
 #   telemetry.otlp_endpoint      — адрес коллектора/Jaeger в проде
 #   [mail] — SMTP (AUTH__MAIL__SMTP_URL, в т.ч. логин/пароль — секрет), from и
 #            [mail.links] — ссылки из писем; без секции сброс пароля выключен
+#   AUTH__TWO_FACTOR__ENCRYPTION_KEY — ключ шифрования секретов 2FA (openssl rand -base64 32);
+#            без него 2FA недоступна, смена ключа ломает уже включённые 2FA
 # Любое из них можно переопределить и через env, например
 #   AUTH__TELEMETRY__OTLP_ENDPOINT=http://jaeger:4318
 

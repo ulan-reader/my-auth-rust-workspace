@@ -10,11 +10,14 @@
 //! заставляет браузер сначала спросить разрешения (CORS preflight), поэтому
 //! чужой сайт не сможет дёрнуть `/auth/refresh` с cookie пользователя (CSRF).
 
+use auth_core::service::LoginOutcome;
 use auth_core::{domain::SessionId, ports::ClientInfo};
 use auth_types::{
-    ChangePasswordRequest, ChangePasswordResponse, ForgotPasswordRequest, LoginRequest,
+    BackupCodesDto, ChangePasswordRequest, ChangePasswordResponse, DisableTwoFactorRequest,
+    ForgotPasswordRequest, LoginChallengeDto, LoginRequest, LoginTwoFactorRequest,
     MyPermissionsQuery, MyPermissionsResponse, RefreshRequest, RegisterRequest,
-    ResendVerificationRequest, ResetPasswordRequest, SessionDto, UserDto, VerifyEmailRequest,
+    ResendVerificationRequest, ResetPasswordRequest, SessionDto, TotpSetupDto,
+    TwoFactorCodeRequest, TwoFactorStatusDto, UserDto, VerifyEmailRequest,
 };
 use axum::{
     Extension, Json, Router,
@@ -23,6 +26,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use secrecy::ExposeSecret;
 use secrecy::SecretString;
 
 use crate::{
@@ -160,11 +164,122 @@ async fn login(
 ) -> Result<Response, ApiError> {
     let password = SecretString::from(req.password);
     let client = client_info(&headers, ip);
-    let res = state
+    match state
         .auth
         .login_from(&req.email, &password, &client)
+        .await?
+    {
+        LoginOutcome::Done(res) => tokens_response(res.tokens, &headers),
+        // пароль верный, нужен код из приложения: 202 и токен шага
+        LoginOutcome::SecondFactor(user) => {
+            let (challenge, expires_at) = state.two_factor.start_challenge(&user).await?;
+            let body = LoginChallengeDto {
+                two_factor_required: true,
+                challenge: challenge.expose_secret().to_owned(),
+                expires_at,
+            };
+            Ok((axum::http::StatusCode::ACCEPTED, Json(body)).into_response())
+        }
+    }
+}
+
+/// Второй шаг входа: код из приложения или резервный код.
+async fn login_two_factor(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    ip: Option<Extension<ClientIp>>,
+    Json(req): Json<LoginTwoFactorRequest>,
+) -> Result<Response, ApiError> {
+    let client = client_info(&headers, ip);
+    let code = SecretString::from(req.code);
+    let res = state
+        .two_factor
+        .verify_challenge(
+            &SecretString::from(req.challenge),
+            code.expose_secret(),
+            &client,
+        )
         .await?;
     tokens_response(res.tokens, &headers)
+}
+
+async fn two_factor_status(
+    State(state): State<ApiState>,
+    AuthCtx(ctx): AuthCtx,
+) -> Result<Json<TwoFactorStatusDto>, ApiError> {
+    let s = state.two_factor.status(&ctx).await?;
+    Ok(Json(TwoFactorStatusDto {
+        available: s.available,
+        enabled: s.enabled,
+        backup_codes_left: s.backup_codes_left,
+    }))
+}
+
+async fn two_factor_setup(
+    State(state): State<ApiState>,
+    AuthCtx(ctx): AuthCtx,
+) -> Result<Json<TotpSetupDto>, ApiError> {
+    let setup = state.two_factor.setup(&ctx).await?;
+    let qr_svg = qrcode::QrCode::new(setup.otpauth_url.as_bytes())
+        .map_err(|e| {
+            ApiError(auth_core::AuthError::internal(std::io::Error::other(
+                e.to_string(),
+            )))
+        })?
+        .render::<qrcode::render::svg::Color>()
+        .min_dimensions(200, 200)
+        .build();
+    Ok(Json(TotpSetupDto {
+        secret: setup.secret.expose_secret().to_owned(),
+        otpauth_url: setup.otpauth_url,
+        qr_svg,
+    }))
+}
+
+fn backup_codes(codes: Vec<SecretString>) -> Json<BackupCodesDto> {
+    Json(BackupCodesDto {
+        codes: codes.iter().map(|c| c.expose_secret().to_owned()).collect(),
+    })
+}
+
+async fn two_factor_enable(
+    State(state): State<ApiState>,
+    AuthCtx(ctx): AuthCtx,
+    Json(req): Json<TwoFactorCodeRequest>,
+) -> Result<Json<BackupCodesDto>, ApiError> {
+    let code = SecretString::from(req.code);
+    let codes = state.two_factor.enable(&ctx, code.expose_secret()).await?;
+    Ok(backup_codes(codes))
+}
+
+async fn two_factor_disable(
+    State(state): State<ApiState>,
+    AuthCtx(ctx): AuthCtx,
+    Json(req): Json<DisableTwoFactorRequest>,
+) -> Result<(), ApiError> {
+    let code = SecretString::from(req.code);
+    state
+        .two_factor
+        .disable(
+            &ctx,
+            &SecretString::from(req.password),
+            code.expose_secret(),
+        )
+        .await?;
+    Ok(())
+}
+
+async fn two_factor_backup_codes(
+    State(state): State<ApiState>,
+    AuthCtx(ctx): AuthCtx,
+    Json(req): Json<TwoFactorCodeRequest>,
+) -> Result<Json<BackupCodesDto>, ApiError> {
+    let code = SecretString::from(req.code);
+    let codes = state
+        .two_factor
+        .regenerate_backup_codes(&ctx, code.expose_secret())
+        .await?;
+    Ok(backup_codes(codes))
 }
 
 /// Токен из тела, а если тела нет — из cookie (в режиме cookie).
@@ -307,6 +422,12 @@ pub fn router(governor: std::sync::Arc<crate::rate_limit::Governor>) -> Router<A
         .route("/password/reset", post(reset_password))
         .route("/email/verify", post(verify_email))
         .route("/email/resend", post(resend_verification))
+        // подбор кодов 2FA — тоже под лимитом
+        .route("/login/2fa", post(login_two_factor))
+        .route("/me/2fa/setup", post(two_factor_setup))
+        .route("/me/2fa/enable", post(two_factor_enable))
+        .route("/me/2fa/disable", post(two_factor_disable))
+        .route("/me/2fa/backup-codes", post(two_factor_backup_codes))
         .layer(tower_governor::GovernorLayer::new(governor));
 
     let rest = Router::new()
@@ -316,6 +437,7 @@ pub fn router(governor: std::sync::Arc<crate::rate_limit::Governor>) -> Router<A
         .route("/me", get(me))
         .route("/me/permissions", get(my_permissions))
         .route("/me/sessions", get(my_sessions))
+        .route("/me/2fa", get(two_factor_status))
         .route(
             "/me/sessions/{id}",
             axum::routing::delete(revoke_my_session),

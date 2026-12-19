@@ -25,6 +25,10 @@ pub enum AuthError {
     /// Режим подтверждения `Block`, а email ещё не подтверждён.
     #[error("email не подтверждён — откройте ссылку из письма или запросите новую")]
     EmailNotVerified,
+    /// Пароль верный, но нужен код второго фактора (`AuthService::login_from`
+    /// отдаёт это как `LoginOutcome::SecondFactor`, а не ошибкой).
+    #[error("нужен код двухфакторной аутентификации")]
+    TwoFactorRequired,
     /// Текст для клиента общий, причина остаётся в `source` — только для логов.
     #[error("внутренняя ошибка")]
     Internal(#[source] Box<dyn StdError + Send + Sync>),

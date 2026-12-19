@@ -127,6 +127,16 @@ async fn revoke_session(
     Ok(())
 }
 
+/// Сбросить 2FA (потерял телефон и резервные коды).
+async fn reset_two_factor(
+    State(state): State<ApiState>,
+    AuthCtx(ctx): AuthCtx,
+    Path(id): Path<i64>,
+) -> Result<(), ApiError> {
+    state.two_factor.admin_reset(&ctx, UserId(id)).await?;
+    Ok(())
+}
+
 async fn unlock(
     State(state): State<ApiState>,
     AuthCtx(ctx): AuthCtx,
@@ -152,6 +162,7 @@ pub fn router() -> Router<ApiState> {
         .route("/{id}/password", post(set_password))
         .route("/{id}/active", patch(set_active))
         .route("/{id}/unlock", post(unlock))
+        .route("/{id}/2fa", delete_route(reset_two_factor))
         .route("/{id}/sessions", get(sessions))
         .route("/{id}/sessions/{session_id}", delete_route(revoke_session))
 }

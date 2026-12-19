@@ -1,6 +1,7 @@
 //! In-memory заглушки портов для тестов use-case'ов (только `cfg(test)`).
 //! Хеш пароля в заглушках — `hash:<пароль>`, токены — простые строки.
 
+use std::collections::HashMap;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
@@ -190,6 +191,19 @@ pub struct MemUsers {
 }
 
 impl MemUsers {
+    /// Флаг 2FA у пользователя (в Postgres он вычисляется из таблицы TOTP).
+    pub fn set_two_factor(&self, id: UserId, enabled: bool) {
+        if let Some(row) = self
+            .rows
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .find(|(u, _)| u.id == id)
+        {
+            row.0.two_factor_enabled = enabled;
+        }
+    }
+
     /// Добавляет пользователя; пароль хранится в формате, который понимает `FakeHasher`.
     pub fn seed(&self, email: &str, password: &str, is_active: bool) -> User {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst) + 1;
@@ -202,6 +216,7 @@ impl MemUsers {
             email_verified: true,
             failed_logins: 0,
             locked_until: None,
+            two_factor_enabled: false,
         };
         self.rows
             .lock()
@@ -272,6 +287,7 @@ impl UserRepository for MemUsers {
             email_verified: true,
             failed_logins: 0,
             locked_until: None,
+            two_factor_enabled: false,
         };
         rows.push((user.clone(), new.password_hash.clone()));
         Ok(user)
@@ -596,6 +612,8 @@ pub struct Harness {
     pub email_tokens: Arc<MemEmailTokens>,
     /// Общие для `auth` и `ports()`: поменял здесь — видно везде.
     pub settings: Arc<MemSettings>,
+    pub two_factor: Arc<MemTwoFactor>,
+    pub totp: Arc<FakeTotp>,
 }
 
 impl Harness {
@@ -608,6 +626,7 @@ impl Harness {
         let uow = Arc::new(MemUnitOfWork::default());
         let audit = Arc::new(MemAudit::default());
         let settings = MemSettings::new(false);
+        let users_for_2fa = users.clone();
 
         let auth = AuthService::new(
             users.clone(),
@@ -637,6 +656,8 @@ impl Harness {
             mailer: Arc::new(FakeMailer::default()),
             email_tokens: Arc::new(MemEmailTokens::default()),
             settings,
+            two_factor: Arc::new(MemTwoFactor::new(users_for_2fa)),
+            totp: Arc::new(FakeTotp::default()),
         }
     }
 }
@@ -668,6 +689,8 @@ impl Harness {
             audit: self.audit.clone(),
             mailer: self.mailer.clone(),
             email_tokens: self.email_tokens.clone(),
+            two_factor: self.two_factor.clone(),
+            totp: self.totp.clone(),
         }
     }
 }
@@ -722,6 +745,24 @@ impl EmailTokenRepository for MemEmailTokens {
         Ok(())
     }
 
+    async fn find_valid(
+        &self,
+        hash: &TokenHash,
+        purpose: EmailTokenPurpose,
+        now: DateTime<Utc>,
+    ) -> Result<Option<UserId>> {
+        let rows = self.rows.lock().unwrap();
+        Ok(rows
+            .iter()
+            .find(|(t, used)| {
+                t.token_hash == *hash
+                    && t.purpose == purpose
+                    && used.is_none()
+                    && t.expires_at > now
+            })
+            .map(|(t, _)| t.user_id))
+    }
+
     async fn consume(
         &self,
         _tx: &mut dyn Tx,
@@ -737,6 +778,178 @@ impl EmailTokenRepository for MemEmailTokens {
             *used = Some(now);
             t.user_id
         }))
+    }
+}
+
+// ---------- 2FA ----------
+
+/// TOTP без криптографии: код шага = номер шага (30 с) по модулю миллиона.
+#[derive(Default)]
+pub struct FakeTotp {
+    issued: AtomicI64,
+}
+
+impl FakeTotp {
+    /// Верный код для момента `now`.
+    pub fn code_at(now: DateTime<Utc>) -> String {
+        format!("{:06}", (now.timestamp() / 30).rem_euclid(1_000_000))
+    }
+}
+
+impl TotpCrypto for FakeTotp {
+    fn is_available(&self) -> bool {
+        true
+    }
+
+    fn generate_secret(&self) -> Result<SecretString> {
+        let n = self.issued.fetch_add(1, Ordering::SeqCst);
+        Ok(SecretString::from(format!("SECRET{n}")))
+    }
+
+    fn verify(&self, _secret: &SecretString, code: &str, now: DateTime<Utc>) -> Option<i64> {
+        let step = now.timestamp() / 30;
+        (step - 1..=step + 1).find(|s| format!("{:06}", s.rem_euclid(1_000_000)) == code)
+    }
+
+    fn encrypt(&self, secret: &SecretString) -> Result<String> {
+        Ok(format!("enc:{}", secret.expose_secret()))
+    }
+
+    fn decrypt(&self, encrypted: &str) -> Result<SecretString> {
+        encrypted
+            .strip_prefix("enc:")
+            .map(|s| SecretString::from(s.to_owned()))
+            .ok_or(AuthError::Unauthorized)
+    }
+
+    fn backup_code(&self) -> Result<SecretString> {
+        let n = self.issued.fetch_add(1, Ordering::SeqCst);
+        Ok(SecretString::from(format!("bk{n:02}-code")))
+    }
+}
+
+/// Хранилище TOTP в памяти; флаг `two_factor_enabled` у `MemUsers` держит в
+/// согласии само (как вычисляемое поле в Postgres).
+pub struct MemTwoFactor {
+    users: Arc<MemUsers>,
+    /// user -> (зашифрованный секрет, подтверждён, последний шаг)
+    totp: Mutex<HashMap<UserId, (String, bool, Option<i64>)>>,
+    /// (user, хеш, использован)
+    backup: Mutex<Vec<(UserId, TokenHash, bool)>>,
+}
+
+impl MemTwoFactor {
+    pub fn new(users: Arc<MemUsers>) -> Self {
+        Self {
+            users,
+            totp: Mutex::default(),
+            backup: Mutex::default(),
+        }
+    }
+}
+
+#[async_trait]
+impl TwoFactorRepository for MemTwoFactor {
+    async fn find(&self, user: UserId) -> Result<Option<TotpRecord>> {
+        Ok(self
+            .totp
+            .lock()
+            .unwrap()
+            .get(&user)
+            .map(|(secret, confirmed, _)| TotpRecord {
+                user_id: user,
+                secret_encrypted: secret.clone(),
+                confirmed: *confirmed,
+            }))
+    }
+
+    async fn save_pending(
+        &self,
+        _tx: &mut dyn Tx,
+        user: UserId,
+        secret_encrypted: &str,
+        _now: DateTime<Utc>,
+    ) -> Result<()> {
+        let mut totp = self.totp.lock().unwrap();
+        if totp.get(&user).is_some_and(|r| r.1) {
+            return Err(AuthError::Conflict);
+        }
+        totp.insert(user, (secret_encrypted.to_owned(), false, None));
+        Ok(())
+    }
+
+    async fn confirm(
+        &self,
+        _tx: &mut dyn Tx,
+        user: UserId,
+        step: i64,
+        _now: DateTime<Utc>,
+    ) -> Result<()> {
+        let mut totp = self.totp.lock().unwrap();
+        let row = totp.get_mut(&user).ok_or(AuthError::NotFound)?;
+        row.1 = true;
+        row.2 = Some(step);
+        self.users.set_two_factor(user, true);
+        Ok(())
+    }
+
+    async fn advance_step(&self, _tx: &mut dyn Tx, user: UserId, step: i64) -> Result<bool> {
+        let mut totp = self.totp.lock().unwrap();
+        let row = totp.get_mut(&user).ok_or(AuthError::NotFound)?;
+        if row.2.is_some_and(|last| last >= step) {
+            return Ok(false);
+        }
+        row.2 = Some(step);
+        Ok(true)
+    }
+
+    async fn delete(&self, _tx: &mut dyn Tx, user: UserId) -> Result<()> {
+        self.totp.lock().unwrap().remove(&user);
+        self.backup.lock().unwrap().retain(|(u, _, _)| *u != user);
+        self.users.set_two_factor(user, false);
+        Ok(())
+    }
+
+    async fn replace_backup_codes(
+        &self,
+        _tx: &mut dyn Tx,
+        user: UserId,
+        hashes: &[TokenHash],
+    ) -> Result<()> {
+        let mut backup = self.backup.lock().unwrap();
+        backup.retain(|(u, _, _)| *u != user);
+        backup.extend(hashes.iter().map(|h| (user, h.clone(), false)));
+        Ok(())
+    }
+
+    async fn use_backup_code(
+        &self,
+        _tx: &mut dyn Tx,
+        user: UserId,
+        hash: &TokenHash,
+        _now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let mut backup = self.backup.lock().unwrap();
+        match backup
+            .iter_mut()
+            .find(|(u, h, used)| *u == user && h == hash && !*used)
+        {
+            Some(row) => {
+                row.2 = true;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    async fn backup_codes_left(&self, user: UserId) -> Result<u32> {
+        Ok(self
+            .backup
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(u, _, used)| *u == user && !*used)
+            .count() as u32)
     }
 }
 

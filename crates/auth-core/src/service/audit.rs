@@ -38,6 +38,10 @@ pub mod audit_actions {
     pub const USER_EMAIL_VERIFY: &str = "user.email.verify";
     pub const USER_LOCK: &str = "user.lock";
     pub const USER_UNLOCK: &str = "user.unlock";
+    pub const USER_2FA_ENABLE: &str = "user.2fa.enable";
+    pub const USER_2FA_DISABLE: &str = "user.2fa.disable";
+    pub const USER_2FA_RESET: &str = "user.2fa.reset";
+    pub const USER_2FA_BACKUP_CODES: &str = "user.2fa.backup_codes";
     pub const AUTH_LOGIN: &str = "auth.login";
     pub const AUTH_LOGOUT: &str = "auth.logout";
     pub const AUTH_LOGOUT_ALL: &str = "auth.logout_all";

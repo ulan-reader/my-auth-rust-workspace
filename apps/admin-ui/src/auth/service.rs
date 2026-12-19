@@ -14,8 +14,16 @@ pub fn use_auth() -> AuthService {
 }
 
 impl AuthService {
-    pub async fn login(&self, email: &str, password: &str) -> Result<(), ApiError> {
-        self.api.client().login(email, password).await
+    /// `Ok(Some(challenge))` — пароль верный, нужен код 2FA.
+    pub async fn login(&self, email: &str, password: &str) -> Result<Option<String>, ApiError> {
+        match self.api.client().login(email, password).await? {
+            auth_client::LoginStep::Done => Ok(None),
+            auth_client::LoginStep::TwoFactor { challenge } => Ok(Some(challenge)),
+        }
+    }
+
+    pub async fn login_two_factor(&self, challenge: &str, code: &str) -> Result<(), ApiError> {
+        self.api.client().login_two_factor(challenge, code).await
     }
 
     pub async fn logout(&self) {

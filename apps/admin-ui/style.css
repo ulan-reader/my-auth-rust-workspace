@@ -1056,3 +1056,13 @@ legend {
     max-width: none;
   }
 }
+
+/* QR-код подключения 2FA */
+.qr svg {
+  display: block;
+  width: 200px;
+  height: 200px;
+  background: #fff;
+  padding: 8px;
+  border-radius: 8px;
+}

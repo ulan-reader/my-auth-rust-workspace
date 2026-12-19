@@ -23,6 +23,9 @@ pub fn LoginPage() -> impl IntoView {
     let password = RwSignal::new(String::new());
     let error = RwSignal::new(Option::<String>::None);
     let pending = RwSignal::new(false);
+    // Some — пароль верный, ждём код 2FA (второй шаг)
+    let challenge = RwSignal::new(Option::<String>::None);
+    let code = RwSignal::new(String::new());
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -32,12 +35,32 @@ pub fn LoginPage() -> impl IntoView {
         error.set(None);
         pending.set(true);
 
+        if let Some(ch) = challenge.get() {
+            let code_v = code.get();
+            spawn_local(async move {
+                if let Err(e) = auth.login_two_factor(&ch, &code_v).await {
+                    // шаг устарел (5 минут) — назад к паролю
+                    if e.to_string().contains("введите пароль") {
+                        challenge.set(None);
+                        password.set(String::new());
+                    }
+                    error.set(Some(e.to_string()));
+                }
+                pending.set(false);
+            });
+            return;
+        }
+
         let email_v = email.get();
         let password_v = password.get();
-
         spawn_local(async move {
-            if let Err(e) = auth.login(&email_v, &password_v).await {
-                error.set(Some(e.to_string()));
+            match auth.login(&email_v, &password_v).await {
+                Ok(Some(ch)) => {
+                    code.set(String::new());
+                    challenge.set(Some(ch));
+                }
+                Ok(None) => {}
+                Err(e) => error.set(Some(e.to_string())),
             }
             pending.set(false);
         });
@@ -52,6 +75,26 @@ pub fn LoginPage() -> impl IntoView {
                 </div>
                 <h1>"Вход"</h1>
 
+                <Show when=move || challenge.get().is_some()>
+                    <p class="muted">
+                        "Введите код из приложения-аутентификатора или один из резервных кодов."
+                    </p>
+                    <label class="field">
+                        "Код"
+                        <input
+                            type="text"
+                            required
+                            autofocus
+                            inputmode="numeric"
+                            autocomplete="one-time-code"
+                            placeholder="123456"
+                            prop:value=move || code.get()
+                            on:input:target=move |ev| code.set(ev.target().value())
+                        />
+                    </label>
+                </Show>
+
+                <div hidden=move || challenge.get().is_some()>
                 <label class="field">
                     "Email"
                     <input
@@ -73,6 +116,7 @@ pub fn LoginPage() -> impl IntoView {
                         on:input:target=move |ev| password.set(ev.target().value())
                     />
                 </label>
+                </div>
 
                 <ErrorAlert message=error />
 

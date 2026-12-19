@@ -82,7 +82,7 @@ impl SetupRepository for PgSetupRepository {
             r#"
             insert into users (email, password_hash, first_name, second_name)
             values ($1, $2, $3, $4)
-            returning id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until
+            returning id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until, exists(select 1 from user_totp t where t.user_id = users.id and t.confirmed_at is not null) as two_factor_enabled
             "#,
         )
         .bind(new.email.as_str())

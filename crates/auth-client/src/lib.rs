@@ -38,7 +38,7 @@ mod store;
 
 /// Типы API (`UserDto`, `RoleDto`, `PageDto`, …) — чтобы не подключать `auth-types` отдельно.
 pub use auth_types;
-pub use client::{AuthClient, query};
+pub use client::{AuthClient, LoginStep, query};
 pub use error::ClientError;
 /// HTTP-метод для [`AuthClient::send`].
 pub use gloo_net::http::Method;

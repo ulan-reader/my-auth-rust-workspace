@@ -100,6 +100,26 @@ pub fn UsersPage() -> impl IntoView {
         });
     };
 
+    let reset_2fa = move |user: UserDto| {
+        let question = format!(
+            "Сбросить двухфакторную аутентификацию у {}? Войти можно будет по одному паролю, пока пользователь не подключит 2FA заново.",
+            user.email
+        );
+        let confirmed = web_sys::window()
+            .and_then(|w| w.confirm_with_message(&question).ok())
+            .unwrap_or(false);
+        if !confirmed {
+            return;
+        }
+        error.set(None);
+        spawn_local(async move {
+            match users.reset_two_factor(user.id).await {
+                Ok(()) => reload.update(|n| *n += 1),
+                Err(e) => error.set(Some(e.to_string())),
+            }
+        });
+    };
+
     let unlock = move |user: UserDto| {
         error.set(None);
         spawn_local(async move {
@@ -197,6 +217,7 @@ pub fn UsersPage() -> impl IntoView {
                                                     modal=modal
                                                     on_toggle_active=toggle_active
                                                     on_unlock=unlock
+                                                    on_reset_2fa=reset_2fa
                                                 />
                                             }
                                         })
@@ -246,7 +267,10 @@ fn UserRow(
     modal: RwSignal<Modal>,
     on_toggle_active: impl Fn(UserDto) + Copy + 'static,
     on_unlock: impl Fn(UserDto) + Copy + 'static,
+    on_reset_2fa: impl Fn(UserDto) + Copy + 'static,
 ) -> impl IntoView {
+    let has_2fa = user.two_factor_enabled;
+    let u_2fa = user.clone();
     // Сколько минут ещё заблокирован вход (перебор пароля); None — не заблокирован.
     let locked_minutes = user.locked_until.and_then(|t| {
         let left_ms = t.timestamp_millis() as f64 - js_sys::Date::now();
@@ -286,7 +310,17 @@ fn UserRow(
                     </div>
                 </div>
             </td>
-            <td>{user.roles.iter().map(role_badge).collect_view()}</td>
+            <td>
+                {user.roles.iter().map(role_badge).collect_view()}
+                {has_2fa
+                    .then(|| {
+                        view! {
+                            <span class="badge badge--info" title="Включена двухфакторная аутентификация">
+                                "2FA"
+                            </span>
+                        }
+                    })}
+            </td>
             <td>
                 <span class=status_class>{status_text}</span>
                 {locked_minutes
@@ -320,6 +354,15 @@ fn UserRow(
                     on:click=move |_| modal.set(Modal::Password(u_pw.clone()))
                 >
                     <i class="ti ti-key" aria-hidden="true"></i>
+                </button>
+                <button
+                    class="btn btn--ghost btn--icon"
+                    title="Сбросить 2FA"
+                    aria-label="Сбросить 2FA"
+                    hidden=move || no_manage() || !has_2fa
+                    on:click=move |_| on_reset_2fa(u_2fa.clone())
+                >
+                    <i class="ti ti-shield-off" aria-hidden="true"></i>
                 </button>
                 <button
                     class="btn btn--ghost btn--icon"
