@@ -336,7 +336,7 @@ fn AuditRow(
 
     view! {
         <tr>
-            <td class="nowrap">{local_time(&at)}</td>
+            <td class="nowrap">{local_time(&at.to_rfc3339())}</td>
             <td>{actor}</td>
             <td>
                 <span class=action_class title=action.clone()>

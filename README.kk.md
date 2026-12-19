@@ -56,7 +56,9 @@ refresh-токендері ротацияланатын сессиялар, ау
 | `auth-postgres` | sqlx/Postgres-тегі порттар, транзакциялар, миграциялар | [crates/auth-postgres](crates/auth-postgres/README.kk.md) |
 | `auth-crypto` | Argon2id, JWT (EdDSA/Ed25519) + JWKS, refresh-токендер | [crates/auth-crypto](crates/auth-crypto/README.kk.md) |
 | `auth-telemetry` | tracing → OTLP/HTTP → Jaeger | [crates/auth-telemetry](crates/auth-telemetry/README.kk.md) |
-| `auth-api` | core үстіндегі axum-роутер, DTO, HTTP қате кодтары, rate-limit, CORS, басқа сервистерге арналған жеңіл JWT-экстрактор | [crates/auth-api](crates/auth-api/README.kk.md) |
+| `auth-types` | HTTP API типтері (сұраулар/жауаптар), сервер мен Rust/WASM клиенттеріне ортақ | [crates/auth-types](crates/auth-types/README.kk.md) |
+| `auth-client` | Браузерге арналған клиент (WASM): кіру, шығу, токендерді автоматты жаңарту, refresh httpOnly-cookie ішінде | [crates/auth-client](crates/auth-client/README.kk.md) |
+| `auth-api` | core үстіндегі axum-роутер, DTO түрлендірулері, HTTP қате кодтары, rate-limit, CORS, басқа сервистерге арналған жеңіл JWT-экстрактор | [crates/auth-api](crates/auth-api/README.kk.md) |
 | `auth-server` | Бәрін біріктіреді, HTTP-ны іске қосады, CLI (`jwt-keygen`) | [crates/auth-server](crates/auth-server/README.kk.md) |
 
 `apps/admin-ui` — Leptos (CSR) негізіндегі әкімші интерфейсі: пайдаланушылар,

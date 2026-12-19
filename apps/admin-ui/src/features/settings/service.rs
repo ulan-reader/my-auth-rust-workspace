@@ -1,4 +1,4 @@
-use super::types::SettingsDto;
+use super::types::{SettingsDto, UpdateSettingsRequest};
 use crate::api::{use_api, Api, ApiError, Method};
 
 #[derive(Clone, Copy)]
@@ -16,7 +16,7 @@ impl SettingsService {
         self.api.get("/settings").await
     }
 
-    pub async fn update(&self, settings: &SettingsDto) -> Result<SettingsDto, ApiError> {
+    pub async fn update(&self, settings: &UpdateSettingsRequest) -> Result<SettingsDto, ApiError> {
         self.api.send(Method::PUT, "/settings", settings).await
     }
 }

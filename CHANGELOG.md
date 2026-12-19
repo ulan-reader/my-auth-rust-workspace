@@ -11,6 +11,20 @@ the minor version.
 
 ### Added
 
+- **`auth-client` crate.** Browser (WASM) client for the server, extracted from
+  the admin UI: login, logout, `me`, permissions, authenticated requests with
+  refresh-on-401 (single-flight, browser-tab race handled), refresh token in the
+  httpOnly cookie, pluggable `TokenStore` (`LocalStorageStore`, `MemoryStore`),
+  UI-agnostic `on_session_change`. The admin UI is its first user; its server
+  address is now set at build time via `AUTH_API_BASE`.
+
+- **`auth-types` crate.** All request/response types of the HTTP API moved out of
+  `auth-api` into a serde-only crate shared by the server and `apps/admin-ui`, so a
+  field rename breaks the client build instead of the browser. Role type is now a
+  `RoleScope` enum on the wire (`"global"`/`"scoped"`, unchanged JSON); passwords
+  and tokens in requests are `Secret` (hidden in `Debug`). `auth-api` converts
+  domain types with its `ToDto` trait.
+
 - **Refresh token in an httpOnly cookie (opt-in).** A client that sends
   `X-Auth-Cookie: 1` to `/auth/login`, `/auth/register`, `/auth/refresh` and
   `/auth/logout` gets the refresh token in a `HttpOnly; Secure; SameSite=Strict;

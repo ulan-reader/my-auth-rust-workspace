@@ -1,23 +1,5 @@
-use std::collections::BTreeMap;
-
-use serde::Deserialize;
-
-/// Запись журнала (`GET /audit`). Новые сервер отдаёт первыми.
-#[derive(Deserialize, Clone, Debug, PartialEq)]
-pub struct AuditDto {
-    pub id: i64,
-    /// Время в RFC 3339 (UTC). Показываем в местном поясе — см. `page::local_time`.
-    pub at: String,
-    /// Кто сделал. `None` — сама система (например, реакция на кражу токена).
-    pub actor_id: Option<i64>,
-    pub action: String,
-    /// `user`, `role` или `settings`.
-    pub target_type: String,
-    pub target_id: Option<i64>,
-    pub scope: Option<String>,
-    /// Подробности: старое/новое название, сколько сессий отозвано и т.п.
-    pub details: BTreeMap<String, String>,
-}
+/// Запись журнала — общий тип API из `auth-types`.
+pub use auth_types::AuditDto;
 
 /// Фильтр журнала. Пустая строка / `None` — без фильтра.
 #[derive(Clone, Debug, Default, PartialEq)]

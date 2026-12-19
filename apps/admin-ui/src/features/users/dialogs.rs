@@ -6,7 +6,7 @@ use leptos::task::spawn_local;
 
 use super::{
     service::use_users,
-    types::{CreateUser, UpdateUser, UserDto},
+    types::{CreateUserRequest, UpdateUserRequest, UserDto},
 };
 use crate::{
     auth::{perm, use_permissions},
@@ -85,16 +85,16 @@ pub fn UserFormDialog(
             // 1) сам пользователь
             let result = match id_before {
                 None => {
-                    let input = CreateUser {
+                    let input = CreateUserRequest {
                         email: email_v,
-                        password: password_v,
+                        password: password_v.into(),
                         first_name: first_v,
                         second_name: second_v,
                     };
                     users.create(&input).await.map(|u| u.id)
                 }
                 Some(id) => {
-                    let input = UpdateUser {
+                    let input = UpdateUserRequest {
                         email: email_v,
                         first_name: first_v,
                         second_name: second_v,

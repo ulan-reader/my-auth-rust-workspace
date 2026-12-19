@@ -1,6 +1,8 @@
 //! Все запросы раздела «Пользователи». Только отсюда страница ходит в API.
 
-use super::types::{CreateUser, SetActive, SetPassword, UpdateUser, UserDto};
+use super::types::{
+    CreateUserRequest, SetActiveRequest, SetPasswordRequest, UpdateUserRequest, UserDto,
+};
 use crate::api::{query, use_api, Api, ApiError, Method, Page};
 
 #[derive(Clone, Copy)]
@@ -20,11 +22,11 @@ impl UsersService {
         self.api.get(&format!("/users?{q}")).await
     }
 
-    pub async fn create(&self, input: &CreateUser) -> Result<UserDto, ApiError> {
+    pub async fn create(&self, input: &CreateUserRequest) -> Result<UserDto, ApiError> {
         self.api.send(Method::POST, "/users", input).await
     }
 
-    pub async fn update(&self, id: i64, input: &UpdateUser) -> Result<UserDto, ApiError> {
+    pub async fn update(&self, id: i64, input: &UpdateUserRequest) -> Result<UserDto, ApiError> {
         self.api
             .send(Method::PUT, &format!("/users/{id}"), input)
             .await
@@ -37,7 +39,9 @@ impl UsersService {
             .send(
                 Method::POST,
                 &format!("/users/{id}/password"),
-                &SetPassword { password },
+                &SetPasswordRequest {
+                    password: password.into(),
+                },
             )
             .await
     }
@@ -48,7 +52,7 @@ impl UsersService {
             .send(
                 Method::PATCH,
                 &format!("/users/{id}/active"),
-                &SetActive { is_active },
+                &SetActiveRequest { is_active },
             )
             .await
     }

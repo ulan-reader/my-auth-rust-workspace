@@ -8,9 +8,12 @@ leptos = { version = "0.8.21", features = ["csr"] }
 leptos_router = "0.8.16"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-gloo-net = "0.7"
 wasm-bindgen = "0.2.129"
-web-sys = { version = "0.3.106", features = ["Storage", "Window", "RequestCredentials"] }
+web-sys = { version = "0.3.106", features = ["Storage", "Window"] }
 console_error_panic_hook = "0.1.7"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 js-sys = "0.3"
+# типы API — общие с сервером (crates/auth-types)
+auth-types = { path = "../../crates/auth-types" }
+# клиент сервера авторизации: вход, refresh, cookie (crates/auth-client)
+auth-client = { path = "../../crates/auth-client" }

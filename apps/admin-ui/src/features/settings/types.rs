@@ -1,7 +1,3 @@
-use serde::{Deserialize, Serialize};
+//! Типы раздела «Настройки» — из общего крейта `auth-types`.
 
-/// Настройки, которые меняются в рантайме (`GET/PUT /settings`).
-#[derive(Deserialize, Serialize, Clone, Copy, Debug, PartialEq)]
-pub struct SettingsDto {
-    pub allow_self_registration: bool,
-}
+pub use auth_types::{SettingsDto, UpdateSettingsRequest};

@@ -11,6 +11,20 @@
 
 ### Добавлено
 
+- **Крейт `auth-client`.** Клиент сервера для браузера (WASM), вынесенный из
+  админки: вход, выход, `me`, права, запросы с токеном и обновлением по 401
+  (single-flight, гонка вкладок обработана), refresh-токен в httpOnly-cookie,
+  сменное хранилище `TokenStore` (`LocalStorageStore`, `MemoryStore`),
+  независимый от UI `on_session_change`. Админка — первый пользователь; адрес её
+  сервера теперь задаётся при сборке через `AUTH_API_BASE`.
+
+- **Крейт `auth-types`.** Все типы запросов и ответов HTTP API вынесены из
+  `auth-api` в отдельный крейт только с serde, общий для сервера и
+  `apps/admin-ui`: переименование поля ломает сборку клиента, а не работу в браузере.
+  Тип роли в API теперь enum `RoleScope` (`"global"`/`"scoped"`, JSON тот же);
+  пароли и токены в запросах — `Secret` (скрыт в `Debug`). `auth-api` переводит
+  доменные типы в DTO своим трейтом `ToDto`.
+
 - **Refresh-токен в httpOnly-cookie (по желанию клиента).** Клиент, который шлёт
   `X-Auth-Cookie: 1` на `/auth/login`, `/auth/register`, `/auth/refresh` и
   `/auth/logout`, получает refresh-токен в cookie `HttpOnly; Secure;

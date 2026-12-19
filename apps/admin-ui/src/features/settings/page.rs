@@ -1,7 +1,10 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-use super::{service::use_settings, types::SettingsDto};
+use super::{
+    service::use_settings,
+    types::{SettingsDto, UpdateSettingsRequest},
+};
 use crate::components::alert::ErrorAlert;
 
 #[component]
@@ -29,7 +32,7 @@ pub fn SettingsPage() -> impl IntoView {
         saving.set(true);
         error.set(None);
 
-        let next = SettingsDto {
+        let next = UpdateSettingsRequest {
             allow_self_registration: !current.allow_self_registration,
         };
         spawn_local(async move {

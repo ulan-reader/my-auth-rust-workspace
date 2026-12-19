@@ -55,7 +55,9 @@ same ports (`crates/auth-core/src/ports.rs`).
 | `auth-postgres` | Ports on sqlx/Postgres, transactions, migrations | [crates/auth-postgres](crates/auth-postgres/README.md) |
 | `auth-crypto` | Argon2id, JWT (EdDSA/Ed25519) + JWKS, refresh tokens | [crates/auth-crypto](crates/auth-crypto/README.md) |
 | `auth-telemetry` | tracing → OTLP/HTTP → Jaeger | [crates/auth-telemetry](crates/auth-telemetry/README.md) |
-| `auth-api` | axum router over core, DTOs, HTTP error codes, rate limit, CORS, a light JWT extractor for other services | [crates/auth-api](crates/auth-api/README.md) |
+| `auth-types` | Wire types of the HTTP API (requests/responses), shared by the server and Rust/WASM clients | [crates/auth-types](crates/auth-types/README.md) |
+| `auth-client` | Browser (WASM) client: login, logout, automatic token refresh, httpOnly refresh cookie | [crates/auth-client](crates/auth-client/README.md) |
+| `auth-api` | axum router over core, DTO conversions, HTTP error codes, rate limit, CORS, a light JWT extractor for other services | [crates/auth-api](crates/auth-api/README.md) |
 | `auth-server` | Wires everything, runs HTTP, CLI (`jwt-keygen`) | [crates/auth-server](crates/auth-server/README.md) |
 
 `apps/admin-ui` is the admin front end on Leptos (CSR): users, roles and their

@@ -1,6 +1,8 @@
 //! Все запросы раздела «Роли». Только отсюда страница ходит в API.
 
-use super::types::{CreateRole, PermissionDto, RoleDto, SetPermissions, UpdateRole};
+use super::types::{
+    CreateRoleRequest, PermissionDto, RoleDto, SetPermissionsRequest, UpdateRoleRequest,
+};
 use crate::api::{query, use_api, Api, ApiError, Method, Page};
 
 #[derive(Clone, Copy)]
@@ -27,11 +29,11 @@ impl RolesService {
         Ok(page.items)
     }
 
-    pub async fn create(&self, input: &CreateRole) -> Result<RoleDto, ApiError> {
+    pub async fn create(&self, input: &CreateRoleRequest) -> Result<RoleDto, ApiError> {
         self.api.send(Method::POST, "/roles", input).await
     }
 
-    pub async fn update(&self, id: i64, input: &UpdateRole) -> Result<RoleDto, ApiError> {
+    pub async fn update(&self, id: i64, input: &UpdateRoleRequest) -> Result<RoleDto, ApiError> {
         self.api
             .send(Method::PUT, &format!("/roles/{id}"), input)
             .await
@@ -87,7 +89,9 @@ impl RolesService {
             .send(
                 Method::PUT,
                 &format!("/roles/{role_id}/permissions"),
-                &SetPermissions { permission_ids },
+                &SetPermissionsRequest {
+                    permission_ids: permission_ids.to_vec(),
+                },
             )
             .await
     }

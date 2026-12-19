@@ -8,7 +8,7 @@ use leptos::task::spawn_local;
 use super::{
     dialogs::{DeleteRoleDialog, RoleFormDialog},
     service::use_roles,
-    types::{RoleDto, RoleScope},
+    types::{RoleDto, RoleScope, RoleScopeLabel},
 };
 use crate::{
     api::Page,

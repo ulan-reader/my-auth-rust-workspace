@@ -56,7 +56,9 @@ refresh-токенов, журнал аудита и runtime-настройки 
 | `auth-postgres` | Порты на sqlx/Postgres, транзакции, миграции | [crates/auth-postgres](crates/auth-postgres/README.ru.md) |
 | `auth-crypto` | Argon2id, JWT (EdDSA/Ed25519) + JWKS, refresh-токены | [crates/auth-crypto](crates/auth-crypto/README.ru.md) |
 | `auth-telemetry` | tracing → OTLP/HTTP → Jaeger | [crates/auth-telemetry](crates/auth-telemetry/README.ru.md) |
-| `auth-api` | axum-роутер поверх core, DTO, HTTP-коды ошибок, rate-limit, CORS, лёгкий JWT-экстрактор для сторонних сервисов | [crates/auth-api](crates/auth-api/README.ru.md) |
+| `auth-types` | Типы HTTP API (запросы/ответы), общие для сервера и Rust/WASM-клиентов | [crates/auth-types](crates/auth-types/README.ru.md) |
+| `auth-client` | Клиент для браузера (WASM): вход, выход, автоматическое обновление токенов, refresh в httpOnly-cookie | [crates/auth-client](crates/auth-client/README.ru.md) |
+| `auth-api` | axum-роутер поверх core, преобразования в DTO, HTTP-коды ошибок, rate-limit, CORS, лёгкий JWT-экстрактор для сторонних сервисов | [crates/auth-api](crates/auth-api/README.ru.md) |
 | `auth-server` | Собирает всё вместе, запускает HTTP, CLI (`jwt-keygen`) | [crates/auth-server](crates/auth-server/README.ru.md) |
 
 `apps/admin-ui` — фронт админки на Leptos (CSR): пользователи, роли и их

@@ -8,7 +8,10 @@ use leptos::task::spawn_local;
 
 use super::{
     service::use_roles,
-    types::{permission_group_label, CreateRole, PermissionDto, RoleDto, RoleScope, UpdateRole},
+    types::{
+        permission_group_label, CreateRoleRequest, PermissionDto, RoleDto, RoleScope,
+        RoleScopeLabel, UpdateRoleRequest,
+    },
 };
 use crate::components::{alert::ErrorAlert, dialog::Dialog};
 
@@ -89,7 +92,7 @@ pub fn RoleFormDialog(
             // 1) сама роль
             let saved = match id_before {
                 None => {
-                    let input = CreateRole {
+                    let input = CreateRoleRequest {
                         code: code_v,
                         name: name_v,
                         scope: scope_v,
@@ -97,7 +100,7 @@ pub fn RoleFormDialog(
                     roles.create(&input).await
                 }
                 Some(id) => {
-                    let input = UpdateRole {
+                    let input = UpdateRoleRequest {
                         code: code_v,
                         name: name_v,
                     };
