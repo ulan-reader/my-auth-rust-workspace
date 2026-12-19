@@ -34,6 +34,8 @@ pub mod audit_actions {
     pub const USER_PASSWORD_RESET_REQUEST: &str = "user.password.reset_request";
     /// Пароль сброшен по ссылке из письма; все сессии отозваны.
     pub const USER_PASSWORD_RESET: &str = "user.password.reset";
+    pub const USER_EMAIL_VERIFY_REQUEST: &str = "user.email.verify_request";
+    pub const USER_EMAIL_VERIFY: &str = "user.email.verify";
     pub const AUTH_LOGIN: &str = "auth.login";
     pub const AUTH_LOGOUT: &str = "auth.logout";
     pub const AUTH_LOGOUT_ALL: &str = "auth.logout_all";
@@ -100,6 +102,7 @@ mod tests {
         let actor = AuthContext {
             user: user.clone(),
             session_id: SessionId(1),
+            limited: false,
         };
 
         let mut tx = h.uow.begin().await.unwrap();

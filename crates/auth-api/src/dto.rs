@@ -42,6 +42,7 @@ impl ToDto for UserWithRoles {
             first_name: self.user.first_name,
             second_name: self.user.second_name,
             is_active: self.user.is_active,
+            email_verified: self.user.email_verified,
             roles: self.roles.into_iter().map(ToDto::to_dto).collect(),
         }
     }
@@ -101,6 +102,7 @@ impl ToDto for RuntimeSettings {
     fn to_dto(self) -> SettingsDto {
         SettingsDto {
             allow_self_registration: self.allow_self_registration,
+            email_verification: self.email_verification.to_dto(),
         }
     }
 }
@@ -153,5 +155,28 @@ impl ToDto for TokenPair {
             refresh_token: Some(self.refresh_token.expose_secret().to_owned()),
             refresh_expires_at: self.refresh_expires_at,
         }
+    }
+}
+
+impl ToDto for auth_core::domain::EmailVerificationMode {
+    type Dto = auth_types::EmailVerificationMode;
+    fn to_dto(self) -> auth_types::EmailVerificationMode {
+        use auth_core::domain::EmailVerificationMode as D;
+        match self {
+            D::Off => auth_types::EmailVerificationMode::Off,
+            D::Block => auth_types::EmailVerificationMode::Block,
+            D::Restrict => auth_types::EmailVerificationMode::Restrict,
+        }
+    }
+}
+
+pub fn email_verification_from_dto(
+    m: auth_types::EmailVerificationMode,
+) -> auth_core::domain::EmailVerificationMode {
+    use auth_core::domain::EmailVerificationMode as D;
+    match m {
+        auth_types::EmailVerificationMode::Off => D::Off,
+        auth_types::EmailVerificationMode::Block => D::Block,
+        auth_types::EmailVerificationMode::Restrict => D::Restrict,
     }
 }

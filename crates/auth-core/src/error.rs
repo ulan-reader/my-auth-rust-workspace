@@ -22,6 +22,9 @@ pub enum AuthError {
     Forbidden,
     #[error("аккаунт отключён")]
     AccountDisabled,
+    /// Режим подтверждения `Block`, а email ещё не подтверждён.
+    #[error("email не подтверждён — откройте ссылку из письма или запросите новую")]
+    EmailNotVerified,
     /// Текст для клиента общий, причина остаётся в `source` — только для логов.
     #[error("внутренняя ошибка")]
     Internal(#[source] Box<dyn StdError + Send + Sync>),

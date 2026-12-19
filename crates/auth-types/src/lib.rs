@@ -26,7 +26,7 @@ pub use audit::{AuditDto, AuditQuery};
 pub use auth::{
     COOKIE_MODE_HEADER, ChangePasswordRequest, ChangePasswordResponse, ForgotPasswordRequest,
     LoginRequest, MyPermissionsQuery, MyPermissionsResponse, RefreshRequest, RegisterRequest,
-    ResetPasswordRequest, TokenPairDto,
+    ResendVerificationRequest, ResetPasswordRequest, TokenPairDto, VerifyEmailRequest,
 };
 pub use page::{PageDto, PageQuery};
 pub use roles::{
@@ -34,7 +34,7 @@ pub use roles::{
     SetPermissionsRequest, UpdateRoleRequest,
 };
 pub use secret::Secret;
-pub use settings::{SettingsDto, UpdateSettingsRequest};
+pub use settings::{EmailVerificationMode, SettingsDto, UpdateSettingsRequest};
 pub use setup::{SetupRequest, SetupStatusDto};
 pub use users::{
     CreateUserRequest, RoleAssignmentDto, SessionDto, SetActiveRequest, SetPasswordRequest,

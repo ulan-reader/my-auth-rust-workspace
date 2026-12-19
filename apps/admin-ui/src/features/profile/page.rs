@@ -53,7 +53,17 @@ fn AboutMe() -> impl IntoView {
                                 <div class="avatar">{u.initials()}</div>
                                 <div>
                                     <h2>{u.display_name()}</h2>
-                                    <div class="muted">{u.email.clone()}</div>
+                                    <div class="muted">
+                                        {u.email.clone()}
+                                        {(!u.email_verified)
+                                            .then(|| {
+                                                view! {
+                                                    " "
+                                                    <span class="badge badge--danger">"email не подтверждён"</span>
+                                                    <a href="/verify-email" class="hint">"Прислать письмо ещё раз"</a>
+                                                }
+                                            })}
+                                    </div>
                                     <div>
                                         {if roles.is_empty() {
                                             view! { <span class="hint">"Ролей нет"</span> }.into_any()

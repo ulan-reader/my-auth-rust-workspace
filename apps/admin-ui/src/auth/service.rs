@@ -30,6 +30,14 @@ impl AuthService {
         self.api.client().reset_password(token, new_password).await
     }
 
+    pub async fn verify_email(&self, token: &str) -> Result<(), ApiError> {
+        self.api.client().verify_email(token).await
+    }
+
+    pub async fn resend_verification(&self, email: &str) -> Result<(), ApiError> {
+        self.api.client().resend_verification(email).await
+    }
+
     /// Текущий пользователь.
     pub async fn me(&self) -> Result<UserDto, ApiError> {
         self.api.client().me().await

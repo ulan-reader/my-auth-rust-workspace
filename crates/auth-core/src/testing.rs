@@ -199,6 +199,7 @@ impl MemUsers {
             first_name: "Test".into(),
             second_name: "User".into(),
             is_active,
+            email_verified: true,
         };
         self.rows
             .lock()
@@ -266,6 +267,7 @@ impl UserRepository for MemUsers {
             first_name: new.first_name.clone(),
             second_name: new.second_name.clone(),
             is_active: true,
+            email_verified: true,
         };
         rows.push((user.clone(), new.password_hash.clone()));
         Ok(user)
@@ -310,6 +312,16 @@ impl UserRepository for MemUsers {
             .find(|(u, _)| u.id == id)
             .ok_or(AuthError::NotFound)?;
         row.0.is_active = active;
+        Ok(())
+    }
+
+    async fn set_email_verified(&self, _tx: &mut dyn Tx, id: UserId, verified: bool) -> Result<()> {
+        let mut rows = self.rows.lock().unwrap();
+        let row = rows
+            .iter_mut()
+            .find(|(u, _)| u.id == id)
+            .ok_or(AuthError::NotFound)?;
+        row.0.email_verified = verified;
         Ok(())
     }
 
@@ -536,6 +548,8 @@ pub struct Harness {
     pub audit: Arc<MemAudit>,
     pub mailer: Arc<FakeMailer>,
     pub email_tokens: Arc<MemEmailTokens>,
+    /// Общие для `auth` и `ports()`: поменял здесь — видно везде.
+    pub settings: Arc<MemSettings>,
 }
 
 impl Harness {
@@ -547,6 +561,7 @@ impl Harness {
         let permissions = Arc::new(MemPermissions::default());
         let uow = Arc::new(MemUnitOfWork::default());
         let audit = Arc::new(MemAudit::default());
+        let settings = MemSettings::new(false);
 
         let auth = AuthService::new(
             users.clone(),
@@ -555,7 +570,7 @@ impl Harness {
             Arc::new(FakeCodec),
             Arc::new(FakeRefresh::default()),
             clock.clone(),
-            MemSettings::new(false),
+            settings.clone(),
             uow.clone(),
             audit.clone(),
             AuthPolicy::default(),
@@ -575,6 +590,7 @@ impl Harness {
             audit,
             mailer: Arc::new(FakeMailer::default()),
             email_tokens: Arc::new(MemEmailTokens::default()),
+            settings,
         }
     }
 }
@@ -600,7 +616,7 @@ impl Harness {
             access_tokens: Arc::new(FakeCodec),
             refresh_tokens: Arc::new(FakeRefresh::default()),
             clock: self.clock.clone(),
-            settings: MemSettings::new(false),
+            settings: self.settings.clone(),
             setup: Arc::new(MemSetup),
             uow: self.uow.clone(),
             audit: self.audit.clone(),
@@ -929,26 +945,39 @@ impl RoleRepository for MemRoles {
 
 // ---------- настройки ----------
 
-pub struct MemSettings(std::sync::atomic::AtomicBool);
+pub struct MemSettings(Mutex<RuntimeSettings>);
 
 impl MemSettings {
     pub fn new(allow_self_registration: bool) -> Arc<Self> {
-        Arc::new(Self(std::sync::atomic::AtomicBool::new(
+        Arc::new(Self(Mutex::new(RuntimeSettings {
             allow_self_registration,
-        )))
+            email_verification: EmailVerificationMode::Off,
+        })))
+    }
+
+    /// Для тестов: поменять настройки без транзакции и прав.
+    pub fn set(&self, f: impl FnOnce(&mut RuntimeSettings)) {
+        f(&mut self.0.lock().unwrap());
     }
 }
 
 #[async_trait]
 impl SettingsRepository for MemSettings {
     async fn get(&self) -> Result<RuntimeSettings> {
-        Ok(RuntimeSettings {
-            allow_self_registration: self.0.load(Ordering::SeqCst),
-        })
+        Ok(*self.0.lock().unwrap())
     }
 
     async fn set_allow_self_registration(&self, _tx: &mut dyn Tx, allowed: bool) -> Result<()> {
-        self.0.store(allowed, Ordering::SeqCst);
+        self.0.lock().unwrap().allow_self_registration = allowed;
+        Ok(())
+    }
+
+    async fn set_email_verification(
+        &self,
+        _tx: &mut dyn Tx,
+        mode: EmailVerificationMode,
+    ) -> Result<()> {
+        self.0.lock().unwrap().email_verification = mode;
         Ok(())
     }
 }

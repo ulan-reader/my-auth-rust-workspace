@@ -231,6 +231,9 @@ pub struct User {
     pub first_name: String,
     pub second_name: String,
     pub is_active: bool,
+    /// Email подтверждён по ссылке из письма. Созданные админом и первый админ —
+    /// подтверждены сразу; при самостоятельной регистрации — нет.
+    pub email_verified: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -289,6 +292,38 @@ pub struct AccessClaims {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeSettings {
     pub allow_self_registration: bool,
+    pub email_verification: EmailVerificationMode,
+}
+
+/// Что делать с пользователем, который ещё не подтвердил email.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EmailVerificationMode {
+    /// Не требовать подтверждения, писем не слать.
+    #[default]
+    Off,
+    /// Не пускать: вход и запросы с токеном — `EmailNotVerified`, пока не подтвердит.
+    Block,
+    /// Пускать, но без прав: роли не действуют, пока не подтвердит.
+    Restrict,
+}
+
+impl EmailVerificationMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Block => "block",
+            Self::Restrict => "restrict",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "off" => Some(Self::Off),
+            "block" => Some(Self::Block),
+            "restrict" => Some(Self::Restrict),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]

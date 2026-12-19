@@ -30,6 +30,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Запрошен сброс пароля по email",
     ),
     ("user.password.reset", "Пароль сброшен по ссылке из письма"),
+    (
+        "user.email.verify_request",
+        "Отправлено письмо подтверждения email",
+    ),
+    ("user.email.verify", "Email подтверждён"),
     ("user.activate", "Пользователь включён"),
     ("user.deactivate", "Пользователь отключён"),
     ("user.delete", "Пользователь удалён"),

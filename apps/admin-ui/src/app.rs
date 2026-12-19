@@ -10,6 +10,7 @@ use crate::{
         self,
         page::LoginPage,
         reset::{ForgotPasswordPage, ResetPasswordPage},
+        verify::VerifyEmailPage,
     },
     components::{
         layout::{Layout, StartPage},
@@ -34,6 +35,7 @@ pub fn App() -> impl IntoView {
                 // публичные: сброс пароля по ссылке из письма
                 <Route path=path!("/forgot-password") view=ForgotPasswordPage />
                 <Route path=path!("/reset-password") view=ResetPasswordPage />
+                <Route path=path!("/verify-email") view=VerifyEmailPage />
 
                 // Всё внутри ParentRoute рисуется в Layout (меню + <Outlet/>)
                 // и доступно только после входа.

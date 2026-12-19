@@ -203,6 +203,10 @@ pub trait UserRepository: Send + Sync {
     /// админ был, а после не осталось ни одного — `Validation` (транзакцию не коммитить).
     async fn set_active(&self, tx: &mut dyn Tx, id: UserId, active: bool) -> Result<()>;
 
+    /// Новый пользователь по умолчанию считается подтверждённым (админ/первый админ);
+    /// самостоятельная регистрация сбрасывает флаг, ссылка из письма ставит.
+    async fn set_email_verified(&self, tx: &mut dyn Tx, id: UserId, verified: bool) -> Result<()>;
+
     /// Назначения ролей и сессии пользователя удаляются вместе с ним, в той же `tx`.
     /// Не может оставить систему без активного администратора: если до операции
     /// админ был, а после не осталось ни одного — `Validation` (транзакцию не коммитить).
@@ -400,6 +404,11 @@ pub trait SettingsRepository: Send + Sync {
     async fn get(&self) -> Result<RuntimeSettings>;
     /// В `tx`, чтобы изменение и его запись в аудит коммитились вместе.
     async fn set_allow_self_registration(&self, tx: &mut dyn Tx, allowed: bool) -> Result<()>;
+    async fn set_email_verification(
+        &self,
+        tx: &mut dyn Tx,
+        mode: crate::domain::EmailVerificationMode,
+    ) -> Result<()>;
 }
 
 // ===================== АУДИТ =====================

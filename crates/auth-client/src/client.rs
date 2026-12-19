@@ -6,7 +6,8 @@ use std::{
 
 use auth_types::{
     COOKIE_MODE_HEADER, ForgotPasswordRequest, LoginRequest, MyPermissionsResponse,
-    ResetPasswordRequest, Secret, TokenPairDto, UserDto,
+    ResendVerificationRequest, ResetPasswordRequest, Secret, TokenPairDto, UserDto,
+    VerifyEmailRequest,
 };
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use gloo_net::http::{Method, Request, RequestBuilder, Response};
@@ -135,6 +136,22 @@ impl AuthClient {
             new_password: Secret::new(new_password),
         };
         self.post_public("/auth/password/reset", &body).await
+    }
+
+    /// Подтверждение email по токену из ссылки в письме.
+    pub async fn verify_email(&self, token: &str) -> Result<(), ClientError> {
+        let body = VerifyEmailRequest {
+            token: Secret::new(token),
+        };
+        self.post_public("/auth/email/verify", &body).await
+    }
+
+    /// Прислать письмо подтверждения ещё раз. Ответ одинаковый для любого адреса.
+    pub async fn resend_verification(&self, email: &str) -> Result<(), ClientError> {
+        let body = ResendVerificationRequest {
+            email: email.to_owned(),
+        };
+        self.post_public("/auth/email/resend", &body).await
     }
 
     /// Текущий пользователь с его ролями.

@@ -3,7 +3,7 @@ use leptos::task::spawn_local;
 
 use super::{
     service::use_settings,
-    types::{SettingsDto, UpdateSettingsRequest},
+    types::{EmailVerificationMode, SettingsDto, UpdateSettingsRequest},
 };
 use crate::components::alert::ErrorAlert;
 
@@ -22,25 +22,40 @@ pub fn SettingsPage() -> impl IntoView {
         }
     });
 
-    let toggle = move |_| {
-        let Some(current) = settings.get() else {
-            return;
-        };
+    let save = move |next: UpdateSettingsRequest| {
         if saving.get() {
             return;
         }
         saving.set(true);
         error.set(None);
-
-        let next = UpdateSettingsRequest {
-            allow_self_registration: !current.allow_self_registration,
-        };
         spawn_local(async move {
             match service.update(&next).await {
                 Ok(s) => settings.set(Some(s)),
                 Err(e) => error.set(Some(e.to_string())),
             }
             saving.set(false);
+        });
+    };
+
+    let toggle = move |_| {
+        let Some(current) = settings.get() else {
+            return;
+        };
+        save(UpdateSettingsRequest {
+            allow_self_registration: Some(!current.allow_self_registration),
+            ..Default::default()
+        });
+    };
+
+    let set_mode = move |value: String| {
+        let mode = match value.as_str() {
+            "block" => EmailVerificationMode::Block,
+            "restrict" => EmailVerificationMode::Restrict,
+            _ => EmailVerificationMode::Off,
+        };
+        save(UpdateSettingsRequest {
+            email_verification: Some(mode),
+            ..Default::default()
         });
     };
 
@@ -77,11 +92,36 @@ pub fn SettingsPage() -> impl IntoView {
                                     on:change=toggle
                                 />
                             </label>
+                            <label class="card__row">
+                                <div>
+                                    <div>"Подтверждение email"</div>
+                                    <p class="hint">
+                                        "Для тех, кто зарегистрировался сам. Нужна настроенная почта ([mail] в конфиге сервера)."
+                                    </p>
+                                </div>
+                                <select
+                                    prop:value=mode_value(s.email_verification)
+                                    disabled=move || saving.get()
+                                    on:change:target=move |ev| set_mode(ev.target().value())
+                                >
+                                    <option value="off">"Не требовать"</option>
+                                    <option value="block">"Не пускать без подтверждения"</option>
+                                    <option value="restrict">"Пускать, но без прав"</option>
+                                </select>
+                            </label>
                         }
                             .into_any()
                     }
                 }}
             </div>
         </div>
+    }
+}
+
+fn mode_value(mode: EmailVerificationMode) -> &'static str {
+    match mode {
+        EmailVerificationMode::Off => "off",
+        EmailVerificationMode::Block => "block",
+        EmailVerificationMode::Restrict => "restrict",
     }
 }

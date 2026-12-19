@@ -383,3 +383,47 @@ async fn reset_password_with_bad_token_is_400() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body["error"].is_string());
 }
+
+#[tokio::test]
+async fn register_in_block_mode_needs_email_verification() {
+    let h = Harness::new();
+    h.settings.set(|s| {
+        s.allow_self_registration = true;
+        s.email_verification = auth_core::domain::EmailVerificationMode::Block;
+    });
+    let app = app(&h);
+    let (status, _, body) = send(
+        &app,
+        request(
+            Method::POST,
+            "/auth/register",
+            &[],
+            Some(json!({
+                "email": "new@example.com",
+                "password": "long-enough-pw",
+                "first_name": "N",
+                "second_name": "U",
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(body["email_verification_required"], true);
+    assert_eq!(h.mailer.sent().len(), 1, "письмо подтверждения ушло");
+
+    let (status, _, _) = send(
+        &app,
+        request(
+            Method::POST,
+            "/auth/login",
+            &[],
+            Some(json!({ "email": "new@example.com", "password": "long-enough-pw" })),
+        ),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "без подтверждения не пускаем"
+    );
+}

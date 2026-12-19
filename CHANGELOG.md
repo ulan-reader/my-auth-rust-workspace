@@ -11,6 +11,15 @@ the minor version.
 
 ### Added
 
+- **Email verification.** Runtime setting `email_verification`: `off` (default),
+  `block` (no login until the link is opened) or `restrict` (login allowed, but
+  roles don't apply). Only self-registered users start unverified; existing users,
+  admin-created users and the first admin are verified. `POST /auth/email/verify`,
+  `POST /auth/email/resend` (always `202`); in `block` mode `POST /auth/register`
+  answers `202 {"email_verification_required": true}` without tokens.
+  `UserDto.email_verified`; `PUT /settings` now updates only the fields sent.
+  Admin UI: mode selector in settings, `/verify-email` page, badge in «My profile».
+
 - **Password reset by email.** `POST /auth/password/forgot` (always `202`, no email
   enumeration) and `POST /auth/password/reset` (one-time token, revokes all
   sessions). New ports `Mailer` and `EmailTokenRepository` (hashed one-time

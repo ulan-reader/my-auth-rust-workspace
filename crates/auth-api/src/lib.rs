@@ -13,8 +13,8 @@ use std::time::Duration;
 use auth_core::{
     ports::PermissionRepository,
     service::{
-        AccessService, AuditService, AuthPolicy, AuthService, EmailLinks, PasswordResetService,
-        Ports, RoleService, SettingsService, SetupService, UserService,
+        AccessService, AuditService, AuthPolicy, AuthService, EmailLinks, EmailVerificationService,
+        PasswordResetService, Ports, RoleService, SettingsService, SetupService, UserService,
     },
 };
 use axum::{
@@ -37,6 +37,7 @@ pub struct ApiState {
     pub setup: SetupService,
     pub audit: AuditService,
     pub password_reset: PasswordResetService,
+    pub email_verification: EmailVerificationService,
 }
 
 impl ApiState {
@@ -52,9 +53,10 @@ impl ApiState {
             roles: RoleService::from_ports(ports),
             access: AccessService::from_ports(ports),
             permissions: ports.permissions.clone(),
-            settings: SettingsService::from_ports(ports),
+            settings: SettingsService::from_ports(ports).with_mail_enabled(email_links.is_some()),
             setup: SetupService::from_ports(ports, setup_token),
             audit: AuditService::from_ports(ports),
+            email_verification: EmailVerificationService::from_ports(ports, email_links.clone()),
             password_reset: PasswordResetService::from_ports(ports, email_links),
         }
     }

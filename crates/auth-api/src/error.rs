@@ -18,7 +18,9 @@ impl IntoResponse for ApiError {
             AuthError::Conflict => StatusCode::CONFLICT,
             AuthError::Validation(_) => StatusCode::BAD_REQUEST,
             AuthError::InvalidCredentials | AuthError::Unauthorized => StatusCode::UNAUTHORIZED,
-            AuthError::AccountDisabled | AuthError::Forbidden => StatusCode::FORBIDDEN,
+            AuthError::AccountDisabled | AuthError::Forbidden | AuthError::EmailNotVerified => {
+                StatusCode::FORBIDDEN
+            }
             AuthError::Internal(_) => {
                 warn!(error = %self.0, "internal error");
                 StatusCode::INTERNAL_SERVER_ERROR

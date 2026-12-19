@@ -21,6 +21,9 @@ pub struct UserDto {
     pub first_name: String,
     pub second_name: String,
     pub is_active: bool,
+    /// Подтвердил ли email по ссылке из письма.
+    #[serde(default)]
+    pub email_verified: bool,
     pub roles: Vec<RoleAssignmentDto>,
 }
 
@@ -96,6 +99,7 @@ mod tests {
             first_name: first.into(),
             second_name: second.into(),
             is_active: true,
+            email_verified: true,
             roles: Vec::new(),
         }
     }

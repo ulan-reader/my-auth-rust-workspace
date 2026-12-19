@@ -45,6 +45,10 @@ impl AccessService {
         ctx: &AuthContext,
         scope: Option<&ScopeId>,
     ) -> Result<HashSet<PermissionCode>> {
+        // email не подтверждён в режиме Restrict — роли не действуют
+        if ctx.limited {
+            return Ok(HashSet::new());
+        }
         self.permissions
             .effective_for_user(ctx.user.id, scope)
             .await
@@ -82,11 +86,7 @@ impl AccessService {
         scope: Option<&ScopeId>,
     ) -> Result<bool> {
         let code = PermissionCode::parse(code).map_err(AuthError::internal)?;
-        let granted = self
-            .permissions
-            .effective_for_user(ctx.user.id, scope)
-            .await?;
-        Ok(granted.contains(&code))
+        Ok(self.granted(ctx, scope).await?.contains(&code))
     }
 
     /// То же, но нет права -> `Forbidden`.
@@ -160,6 +160,7 @@ mod tests {
         AuthContext {
             user,
             session_id: SessionId(1),
+            limited: false,
         }
     }
 

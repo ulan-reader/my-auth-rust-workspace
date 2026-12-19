@@ -13,7 +13,7 @@
 use auth_types::{
     ChangePasswordRequest, ChangePasswordResponse, ForgotPasswordRequest, LoginRequest,
     MyPermissionsQuery, MyPermissionsResponse, RefreshRequest, RegisterRequest,
-    ResetPasswordRequest, UserDto,
+    ResendVerificationRequest, ResetPasswordRequest, UserDto, VerifyEmailRequest,
 };
 use axum::{
     Json, Router,
@@ -96,7 +96,37 @@ async fn register(
             second_name: req.second_name,
         })
         .await?;
-    tokens_response(res.tokens, &headers)
+    // письмо уходит уже после коммита регистрации; его сбой регистрацию не ломает
+    state.email_verification.after_register(&res.user).await?;
+    match res.tokens {
+        Some(tokens) => tokens_response(tokens, &headers),
+        // режим Block: сначала подтвердить email, потом входить
+        None => Ok((
+            axum::http::StatusCode::ACCEPTED,
+            Json(serde_json::json!({ "email_verification_required": true })),
+        )
+            .into_response()),
+    }
+}
+
+async fn verify_email(
+    State(state): State<ApiState>,
+    Json(req): Json<VerifyEmailRequest>,
+) -> Result<(), ApiError> {
+    state
+        .email_verification
+        .verify(&SecretString::from(req.token))
+        .await?;
+    Ok(())
+}
+
+/// Всегда 202 (если почта настроена): по ответу нельзя понять, есть ли такой адрес.
+async fn resend_verification(
+    State(state): State<ApiState>,
+    Json(req): Json<ResendVerificationRequest>,
+) -> Result<axum::http::StatusCode, ApiError> {
+    state.email_verification.resend(&req.email).await?;
+    Ok(axum::http::StatusCode::ACCEPTED)
 }
 
 async fn login(
@@ -221,6 +251,8 @@ pub fn router(governor: std::sync::Arc<crate::rate_limit::Governor>) -> Router<A
         // перебор токенов и рассылка писем — тоже под лимитом
         .route("/password/forgot", post(forgot_password))
         .route("/password/reset", post(reset_password))
+        .route("/email/verify", post(verify_email))
+        .route("/email/resend", post(resend_verification))
         .layer(tower_governor::GovernorLayer::new(governor));
 
     let rest = Router::new()

@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use auth_core::{
-    Result,
-    domain::RuntimeSettings,
+    AuthError, Result,
+    domain::{EmailVerificationMode, RuntimeSettings},
     ports::{SettingsRepository, Tx},
 };
 use sqlx::PgPool;
@@ -23,13 +23,20 @@ impl PgSettingsRepository {
 impl SettingsRepository for PgSettingsRepository {
     #[instrument(skip(self), err)]
     async fn get(&self) -> Result<RuntimeSettings> {
-        let allow: bool =
-            sqlx::query_scalar("select allow_self_registration from app_settings where id = 1")
-                .fetch_one(&self.pool)
-                .await
-                .map_err(map_db_error)?;
+        let (allow, mode): (bool, String) = sqlx::query_as(
+            "select allow_self_registration, email_verification from app_settings where id = 1",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_db_error)?;
+        let email_verification = EmailVerificationMode::parse(&mode).ok_or_else(|| {
+            AuthError::internal(std::io::Error::other(format!(
+                "app_settings.email_verification: неизвестный режим {mode}"
+            )))
+        })?;
         Ok(RuntimeSettings {
             allow_self_registration: allow,
+            email_verification,
         })
     }
 
@@ -38,6 +45,21 @@ impl SettingsRepository for PgSettingsRepository {
         let conn = PgTx::from_dyn(tx)?.conn();
         sqlx::query("update app_settings set allow_self_registration = $1 where id = 1")
             .bind(allowed)
+            .execute(conn)
+            .await
+            .map_err(map_db_error)?;
+        Ok(())
+    }
+
+    #[instrument(skip(self, tx), err)]
+    async fn set_email_verification(
+        &self,
+        tx: &mut dyn Tx,
+        mode: EmailVerificationMode,
+    ) -> Result<()> {
+        let conn = PgTx::from_dyn(tx)?.conn();
+        sqlx::query("update app_settings set email_verification = $1 where id = 1")
+            .bind(mode.as_str())
             .execute(conn)
             .await
             .map_err(map_db_error)?;

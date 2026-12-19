@@ -11,6 +11,15 @@
 
 ### Добавлено
 
+- **Подтверждение email.** Runtime-настройка `email_verification`: `off` (по
+  умолчанию), `block` (не пускать, пока не откроет ссылку) или `restrict` (пускать,
+  но роли не действуют). Неподтверждёнными становятся только те, кто
+  зарегистрировался сам; прежние пользователи, созданные админом и первый админ —
+  подтверждены. `POST /auth/email/verify`, `POST /auth/email/resend` (всегда `202`);
+  в режиме `block` `POST /auth/register` отвечает `202 {"email_verification_required": true}`
+  без токенов. `UserDto.email_verified`; `PUT /settings` меняет только переданные поля.
+  Админка: выбор режима в настройках, страница `/verify-email`, отметка в «Моём профиле».
+
 - **Сброс пароля по email.** `POST /auth/password/forgot` (всегда `202`, нельзя
   узнать, есть ли адрес) и `POST /auth/password/reset` (одноразовый токен, все
   сессии отзываются). Новые порты `Mailer` и `EmailTokenRepository` (одноразовые

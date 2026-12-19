@@ -3,6 +3,7 @@
 mod access;
 mod audit;
 mod auth;
+mod email_verification;
 mod password_reset;
 mod roles;
 mod settings;
@@ -19,7 +20,10 @@ use crate::ports::{
 
 pub use access::{AccessService, admin_permissions};
 pub use audit::{AuditService, audit_actions};
-pub use auth::{AuthContext, AuthPolicy, AuthService, LoginResult, RegisterInput, TokenPair};
+pub use auth::{
+    AuthContext, AuthPolicy, AuthService, LoginResult, RegisterInput, RegisterResult, TokenPair,
+};
+pub use email_verification::EmailVerificationService;
 pub use password_reset::{EmailLinks, PasswordResetService};
 pub use roles::{AssignRole, CreateRole, RoleService, UpdateRole};
 pub use settings::SettingsService;

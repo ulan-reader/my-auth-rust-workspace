@@ -11,6 +11,7 @@ pub mod permissions;
 pub mod reset;
 mod service;
 mod session;
+pub mod verify;
 
 pub use permissions::{perm, provide_permissions, use_permissions};
 pub use service::use_auth;

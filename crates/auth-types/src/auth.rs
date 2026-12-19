@@ -82,3 +82,16 @@ pub struct ResetPasswordRequest {
     pub token: Secret,
     pub new_password: Secret,
 }
+
+/// `POST /auth/email/verify` — токен из ссылки в письме подтверждения.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerifyEmailRequest {
+    pub token: Secret,
+}
+
+/// `POST /auth/email/resend` — прислать письмо подтверждения ещё раз.
+/// Ответ одинаковый (`202`) для любого адреса.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResendVerificationRequest {
+    pub email: String,
+}

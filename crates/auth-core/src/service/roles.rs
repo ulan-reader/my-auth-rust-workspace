@@ -371,6 +371,7 @@ mod tests {
         AuthContext {
             user,
             session_id: SessionId(1),
+            limited: false,
         }
     }
 

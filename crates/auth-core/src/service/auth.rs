@@ -137,11 +137,19 @@ pub struct LoginResult {
     pub tokens: TokenPair,
 }
 
+pub struct RegisterResult {
+    pub user: User,
+    /// `None` — режим `Block`: войти можно только после подтверждения email.
+    pub tokens: Option<TokenPair>,
+}
+
 /// Кто делает запрос. Получается только из `AuthService::authenticate`.
 #[derive(Debug, Clone)]
 pub struct AuthContext {
     pub user: User,
     pub session_id: SessionId,
+    /// Email не подтверждён в режиме `Restrict`: вошёл, но прав нет никаких.
+    pub limited: bool,
 }
 
 impl AuthContext {
@@ -234,6 +242,11 @@ impl AuthService {
         }
         if !creds.user.is_active {
             return Err(AuthError::AccountDisabled);
+        }
+        if !creds.user.email_verified
+            && self.settings.get().await?.email_verification == EmailVerificationMode::Block
+        {
+            return Err(AuthError::EmailNotVerified);
         }
 
         // Неудачные входы в журнал не пишем: каждый такой запрос открывал бы транзакцию
@@ -468,10 +481,21 @@ impl AuthService {
         if !user.is_active {
             return Err(AuthError::AccountDisabled);
         }
+        // настройки читаем только для неподтверждённых — остальным лишний запрос не нужен
+        let limited = if user.email_verified {
+            false
+        } else {
+            match self.settings.get().await?.email_verification {
+                EmailVerificationMode::Off => false,
+                EmailVerificationMode::Block => return Err(AuthError::EmailNotVerified),
+                EmailVerificationMode::Restrict => true,
+            }
+        };
 
         Ok(AuthContext {
             user,
             session_id: session.id,
+            limited,
         })
     }
 
@@ -479,8 +503,12 @@ impl AuthService {
     /// проверяем здесь, а не только на уровне HTTP, чтобы правило действовало и при
     /// прямом вызове core как библиотеки.
     #[instrument(skip_all, err(level = Level::WARN))]
-    pub async fn register(&self, input: RegisterInput) -> Result<LoginResult> {
-        if !self.settings.get().await?.allow_self_registration {
+    ///
+    /// Email нового пользователя не подтверждён. В режиме `Block` сессия не
+    /// создаётся (`tokens: None`) — сначала ссылка из письма.
+    pub async fn register(&self, input: RegisterInput) -> Result<RegisterResult> {
+        let settings = self.settings.get().await?;
+        if !settings.allow_self_registration {
             return Err(AuthError::Forbidden);
         }
 
@@ -493,13 +521,20 @@ impl AuthService {
             second_name: clean_name(&input.second_name, "фамилия")?,
         };
         let mut tx = self.uow.begin().await?;
-        let user = self.users.create(&mut *tx, &new).await?;
-        let tokens = self.start_session(&mut *tx, user.id).await?;
+        let mut user = self.users.create(&mut *tx, &new).await?;
+        self.users
+            .set_email_verified(&mut *tx, user.id, false)
+            .await?;
+        user.email_verified = false;
+        let tokens = match settings.email_verification {
+            EmailVerificationMode::Block => None,
+            _ => Some(self.start_session(&mut *tx, user.id).await?),
+        };
         let event = Self::user_event(Some(user.id), audit_actions::USER_REGISTER, user.id)
             .detail("email", user.email.as_str());
         self.audit.record(&mut *tx, &event).await?;
         tx.commit().await?;
-        Ok(LoginResult { user, tokens })
+        Ok(RegisterResult { user, tokens })
     }
 
     async fn start_session(&self, tx: &mut dyn Tx, user_id: UserId) -> Result<TokenPair> {
