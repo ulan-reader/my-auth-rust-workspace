@@ -1,32 +1,13 @@
-use auth_core::domain::RuntimeSettings;
+use auth_types::{SettingsDto, UpdateSettingsRequest};
 use axum::{Json, Router, extract::State, routing::get};
-use serde::{Deserialize, Serialize};
 
-use crate::{ApiState, error::ApiError, extract::AuthCtx};
-
-#[derive(Serialize)]
-pub struct SettingsDto {
-    pub allow_self_registration: bool,
-}
-
-impl From<RuntimeSettings> for SettingsDto {
-    fn from(s: RuntimeSettings) -> Self {
-        Self {
-            allow_self_registration: s.allow_self_registration,
-        }
-    }
-}
+use crate::{ApiState, dto::ToDto, error::ApiError, extract::AuthCtx};
 
 async fn get_settings(
     State(state): State<ApiState>,
     AuthCtx(ctx): AuthCtx,
 ) -> Result<Json<SettingsDto>, ApiError> {
-    Ok(Json(state.settings.get(&ctx).await?.into()))
-}
-
-#[derive(Deserialize)]
-pub struct UpdateSettingsRequest {
-    pub allow_self_registration: bool,
+    Ok(Json(state.settings.get(&ctx).await?.to_dto()))
 }
 
 async fn update_settings(
@@ -38,7 +19,7 @@ async fn update_settings(
         .settings
         .set_allow_self_registration(&ctx, req.allow_self_registration)
         .await?;
-    Ok(Json(s.into()))
+    Ok(Json(s.to_dto()))
 }
 
 pub fn router() -> Router<ApiState> {

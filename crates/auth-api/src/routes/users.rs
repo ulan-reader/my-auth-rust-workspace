@@ -7,15 +7,13 @@ use axum::{
     extract::{Path, Query, State},
     routing::{get, patch, post},
 };
-use secrecy::SecretString;
-use serde::Deserialize;
-
-use crate::{
-    ApiState,
-    dto::{PageDto, PageQuery, UserDto},
-    error::ApiError,
-    extract::AuthCtx,
+use auth_types::{
+    CreateUserRequest, PageDto, PageQuery, SetActiveRequest, SetPasswordRequest,
+    UpdateUserRequest, UserDto,
 };
+use secrecy::SecretString;
+
+use crate::{ApiState, dto::ToDto, error::ApiError, extract::AuthCtx};
 
 async fn list(
     State(state): State<ApiState>,
@@ -24,7 +22,7 @@ async fn list(
 ) -> Result<Json<PageDto<UserDto>>, ApiError> {
     let req = auth_core::ports::PageRequest::new(q.page, q.per_page, q.search);
     let page = state.users.list(&ctx, &req).await?;
-    Ok(Json(page.into()))
+    Ok(Json(page.to_dto()))
 }
 
 async fn get_one(
@@ -33,15 +31,7 @@ async fn get_one(
     Path(id): Path<i64>,
 ) -> Result<Json<UserDto>, ApiError> {
     let user = state.users.get(&ctx, UserId(id)).await?;
-    Ok(Json(user.into()))
-}
-
-#[derive(Deserialize)]
-pub struct CreateUserRequest {
-    pub email: String,
-    pub password: SecretString,
-    pub first_name: String,
-    pub second_name: String,
+    Ok(Json(user.to_dto()))
 }
 
 async fn create(
@@ -55,20 +45,13 @@ async fn create(
             &ctx,
             CreateUser {
                 email: req.email,
-                password: req.password,
+                password: SecretString::from(req.password),
                 first_name: req.first_name,
                 second_name: req.second_name,
             },
         )
         .await?;
-    Ok(Json(user.into()))
-}
-
-#[derive(Deserialize)]
-pub struct UpdateUserRequest {
-    pub email: String,
-    pub first_name: String,
-    pub second_name: String,
+    Ok(Json(user.to_dto()))
 }
 
 async fn update(
@@ -83,12 +66,7 @@ async fn update(
         second_name: req.second_name,
     };
     let user = state.users.update(&ctx, UserId(id), &upd).await?;
-    Ok(Json(user.into()))
-}
-
-#[derive(Deserialize)]
-pub struct SetPasswordRequest {
-    pub password: SecretString,
+    Ok(Json(user.to_dto()))
 }
 
 async fn set_password(
@@ -97,16 +75,12 @@ async fn set_password(
     Path(id): Path<i64>,
     Json(req): Json<SetPasswordRequest>,
 ) -> Result<(), ApiError> {
+    let password = SecretString::from(req.password);
     state
         .users
-        .set_password(&ctx, UserId(id), &req.password)
+        .set_password(&ctx, UserId(id), &password)
         .await?;
     Ok(())
-}
-
-#[derive(Deserialize)]
-pub struct SetActiveRequest {
-    pub is_active: bool,
 }
 
 async fn set_active(

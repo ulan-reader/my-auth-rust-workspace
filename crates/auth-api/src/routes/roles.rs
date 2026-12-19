@@ -1,18 +1,20 @@
 use auth_core::{
-    AuthError,
-    domain::{PermissionId, RoleId, RoleScope, UserId},
+    domain::{PermissionId, RoleId, UserId},
     service::{AssignRole, CreateRole, UpdateRole, admin_permissions as perm},
+};
+use auth_types::{
+    CreateRoleRequest, PageDto, PageQuery, PermissionDto, RoleDto, ScopeQuery,
+    SetPermissionsRequest, UpdateRoleRequest,
 };
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
     routing::{get, post},
 };
-use serde::Deserialize;
 
 use crate::{
     ApiState,
-    dto::{PageDto, PageQuery, PermissionDto, RoleDto},
+    dto::{ToDto, role_scope_from_api},
     error::ApiError,
     extract::AuthCtx,
 };
@@ -24,7 +26,7 @@ async fn list(
 ) -> Result<Json<PageDto<RoleDto>>, ApiError> {
     let req = auth_core::ports::PageRequest::new(q.page, q.per_page, q.search);
     let page = state.roles.list(&ctx, &req).await?;
-    Ok(Json(page.into()))
+    Ok(Json(page.to_dto()))
 }
 
 async fn get_one(
@@ -32,15 +34,7 @@ async fn get_one(
     AuthCtx(ctx): AuthCtx,
     Path(id): Path<i64>,
 ) -> Result<Json<RoleDto>, ApiError> {
-    Ok(Json(state.roles.get(&ctx, RoleId(id)).await?.into()))
-}
-
-#[derive(Deserialize)]
-pub struct CreateRoleRequest {
-    pub code: String,
-    pub name: String,
-    /// "global" | "scoped"
-    pub scope: String,
+    Ok(Json(state.roles.get(&ctx, RoleId(id)).await?.to_dto()))
 }
 
 async fn create(
@@ -48,7 +42,6 @@ async fn create(
     AuthCtx(ctx): AuthCtx,
     Json(req): Json<CreateRoleRequest>,
 ) -> Result<Json<RoleDto>, ApiError> {
-    let scope: RoleScope = req.scope.parse().map_err(|e: AuthError| ApiError(e))?;
     let role = state
         .roles
         .create(
@@ -56,17 +49,11 @@ async fn create(
             CreateRole {
                 code: req.code,
                 name: req.name,
-                scope,
+                scope: role_scope_from_api(req.scope),
             },
         )
         .await?;
-    Ok(Json(role.into()))
-}
-
-#[derive(Deserialize)]
-pub struct UpdateRoleRequest {
-    pub code: String,
-    pub name: String,
+    Ok(Json(role.to_dto()))
 }
 
 async fn update(
@@ -80,7 +67,7 @@ async fn update(
         name: req.name,
     };
     Ok(Json(
-        state.roles.update(&ctx, RoleId(id), &upd).await?.into(),
+        state.roles.update(&ctx, RoleId(id), &upd).await?.to_dto(),
     ))
 }
 
@@ -99,12 +86,7 @@ async fn get_permissions(
     Path(id): Path<i64>,
 ) -> Result<Json<Vec<PermissionDto>>, ApiError> {
     let perms = state.roles.permissions_of(&ctx, RoleId(id)).await?;
-    Ok(Json(perms.into_iter().map(Into::into).collect()))
-}
-
-#[derive(Deserialize)]
-pub struct SetPermissionsRequest {
-    pub permission_ids: Vec<i64>,
+    Ok(Json(perms.to_dto()))
 }
 
 async fn set_permissions(
@@ -115,12 +97,7 @@ async fn set_permissions(
 ) -> Result<Json<Vec<PermissionDto>>, ApiError> {
     let ids: Vec<PermissionId> = req.permission_ids.into_iter().map(PermissionId).collect();
     let perms = state.roles.set_permissions(&ctx, RoleId(id), &ids).await?;
-    Ok(Json(perms.into_iter().map(Into::into).collect()))
-}
-
-#[derive(Deserialize)]
-pub struct ScopeQuery {
-    pub scope: Option<String>,
+    Ok(Json(perms.to_dto()))
 }
 
 async fn assign(
@@ -174,7 +151,7 @@ async fn list_all_permissions(
         .require_permission(&ctx, perm::PERMISSIONS_VIEW, None)
         .await?;
     let perms = state.permissions.list().await?;
-    Ok(Json(perms.into_iter().map(Into::into).collect()))
+    Ok(Json(perms.to_dto()))
 }
 
 pub fn router() -> Router<ApiState> {

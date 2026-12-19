@@ -17,13 +17,17 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use auth_types::{
+    ChangePasswordRequest, ChangePasswordResponse, LoginRequest, MyPermissionsQuery,
+    MyPermissionsResponse, RefreshRequest, RegisterRequest, UserDto,
+};
 use secrecy::SecretString;
-use serde::Deserialize;
 
-use crate::{ApiState, dto::TokenPairDto, error::ApiError, extract::AuthCtx};
+use crate::{ApiState, dto::ToDto, error::ApiError, extract::AuthCtx};
 
-/// Заголовок-согласие на режим cookie (значение `1`).
-pub const COOKIE_MODE_HEADER: &str = "x-auth-cookie";
+/// Заголовок-согласие на режим cookie (значение `1`). Объявлен в `auth-types`,
+/// чтобы клиенты брали ту же строку.
+pub use auth_types::COOKIE_MODE_HEADER;
 const REFRESH_COOKIE: &str = "refresh_token";
 
 fn cookie_mode(headers: &HeaderMap) -> bool {
@@ -63,7 +67,7 @@ fn tokens_response(
     tokens: auth_core::service::TokenPair,
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
-    let mut dto = TokenPairDto::from(tokens);
+    let mut dto = tokens.to_dto();
     if !cookie_mode(headers) {
         return Ok(Json(dto).into_response());
     }
@@ -77,14 +81,6 @@ fn tokens_response(
     Ok(resp)
 }
 
-#[derive(Deserialize)]
-pub struct RegisterRequest {
-    pub email: String,
-    pub password: SecretString,
-    pub first_name: String,
-    pub second_name: String,
-}
-
 async fn register(
     State(state): State<ApiState>,
     headers: HeaderMap,
@@ -94,7 +90,7 @@ async fn register(
         .auth
         .register(auth_core::service::RegisterInput {
             email: req.email,
-            password: req.password,
+            password: SecretString::from(req.password),
             first_name: req.first_name,
             second_name: req.second_name,
         })
@@ -102,29 +98,19 @@ async fn register(
     tokens_response(res.tokens, &headers)
 }
 
-#[derive(Deserialize)]
-pub struct LoginRequest {
-    pub email: String,
-    pub password: SecretString,
-}
-
 async fn login(
     State(state): State<ApiState>,
     headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> Result<Response, ApiError> {
-    let res = state.auth.login(&req.email, &req.password).await?;
+    let password = SecretString::from(req.password);
+    let res = state.auth.login(&req.email, &password).await?;
     tokens_response(res.tokens, &headers)
-}
-
-#[derive(Deserialize)]
-pub struct RefreshRequest {
-    pub refresh_token: SecretString,
 }
 
 /// Токен из тела, а если тела нет — из cookie (в режиме cookie).
 fn refresh_token(headers: &HeaderMap, body: Option<Json<RefreshRequest>>) -> Option<SecretString> {
-    body.map(|Json(b)| b.refresh_token)
+    body.map(|Json(b)| SecretString::from(b.refresh_token))
         .or_else(|| refresh_from_cookie(headers))
 }
 
@@ -162,18 +148,6 @@ async fn logout_all(State(state): State<ApiState>, AuthCtx(ctx): AuthCtx) -> Res
     Ok(())
 }
 
-#[derive(Deserialize)]
-pub struct ChangePasswordRequest {
-    pub old_password: SecretString,
-    pub new_password: SecretString,
-}
-
-#[derive(serde::Serialize)]
-pub struct ChangePasswordResponse {
-    /// Сколько ЧУЖИХ сессий отозвано (текущая, из-под которой сделан запрос, жива).
-    pub other_sessions_revoked: u64,
-}
-
 async fn change_password(
     State(state): State<ApiState>,
     AuthCtx(ctx): AuthCtx,
@@ -181,7 +155,11 @@ async fn change_password(
 ) -> Result<Json<ChangePasswordResponse>, ApiError> {
     let other_sessions_revoked = state
         .auth
-        .change_own_password(&ctx, &req.old_password, &req.new_password)
+        .change_own_password(
+            &ctx,
+            &SecretString::from(req.old_password),
+            &SecretString::from(req.new_password),
+        )
         .await?;
     Ok(Json(ChangePasswordResponse {
         other_sessions_revoked,
@@ -191,19 +169,8 @@ async fn change_password(
 async fn me(
     State(state): State<ApiState>,
     AuthCtx(ctx): AuthCtx,
-) -> Result<Json<crate::dto::UserDto>, ApiError> {
-    Ok(Json(state.users.me(&ctx).await?.into()))
-}
-
-#[derive(Deserialize)]
-pub struct MyPermissionsQuery {
-    pub scope: Option<String>,
-}
-
-#[derive(serde::Serialize)]
-pub struct MyPermissionsResponse {
-    pub scope: Option<String>,
-    pub permissions: Vec<String>,
+) -> Result<Json<UserDto>, ApiError> {
+    Ok(Json(state.users.me(&ctx).await?.to_dto()))
 }
 
 /// Права текущего пользователя: глобальные, а с `?scope=` — плюс в этом scope.

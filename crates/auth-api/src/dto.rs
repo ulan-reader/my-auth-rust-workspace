@@ -1,155 +1,157 @@
+//! Доменные типы auth-core -> типы API из `auth-types`.
+//!
+//! Сами структуры API живут в `auth-types`, чтобы их делили сервер и клиенты.
+//! Писать `impl From<доменный тип> for ApiDto` здесь нельзя — оба типа чужие для
+//! этого крейта (orphan rule), поэтому преобразования — через свой трейт `ToDto`.
+
 use auth_core::{
-    domain::{Permission, Role, RoleAssignment, Session},
-    ports::Page,
+    domain::{Permission, Role, RoleAssignment, RoleScope, RuntimeSettings, Session},
+    ports::{AuditRecord, Page},
     service::{TokenPair, UserWithRoles},
 };
+use auth_types::{
+    AuditDto, PageDto, PermissionDto, RoleAssignmentDto, RoleDto, SessionDto, SettingsDto,
+    TokenPairDto, UserDto,
+};
 use secrecy::ExposeSecret;
-use serde::{Deserialize, Serialize};
 
-#[derive(Serialize)]
-pub struct RoleAssignmentDto {
-    pub role_id: i64,
-    pub role_code: String,
-    pub role_name: String,
-    pub scope: Option<String>,
+/// Доменный тип -> то, что уходит клиенту.
+pub trait ToDto {
+    type Dto;
+    fn to_dto(self) -> Self::Dto;
 }
 
-impl From<RoleAssignment> for RoleAssignmentDto {
-    fn from(a: RoleAssignment) -> Self {
-        Self {
-            role_id: a.role.id.0,
-            role_code: a.role.code.as_str().to_owned(),
-            role_name: a.role.name,
-            scope: a.scope.map(|s| s.as_str().to_owned()),
+impl ToDto for RoleAssignment {
+    type Dto = RoleAssignmentDto;
+    fn to_dto(self) -> RoleAssignmentDto {
+        RoleAssignmentDto {
+            role_id: self.role.id.0,
+            role_code: self.role.code.as_str().to_owned(),
+            role_name: self.role.name,
+            scope: self.scope.map(|s| s.as_str().to_owned()),
         }
     }
 }
 
-#[derive(Serialize)]
-pub struct UserDto {
-    pub id: i64,
-    pub email: String,
-    pub first_name: String,
-    pub second_name: String,
-    pub is_active: bool,
-    pub roles: Vec<RoleAssignmentDto>,
-}
-
-impl From<UserWithRoles> for UserDto {
-    fn from(u: UserWithRoles) -> Self {
-        Self {
-            id: u.user.id.0,
-            email: u.user.email.as_str().to_owned(),
-            first_name: u.user.first_name,
-            second_name: u.user.second_name,
-            is_active: u.user.is_active,
-            roles: u.roles.into_iter().map(Into::into).collect(),
+impl ToDto for UserWithRoles {
+    type Dto = UserDto;
+    fn to_dto(self) -> UserDto {
+        UserDto {
+            id: self.user.id.0,
+            email: self.user.email.as_str().to_owned(),
+            first_name: self.user.first_name,
+            second_name: self.user.second_name,
+            is_active: self.user.is_active,
+            roles: self.roles.into_iter().map(ToDto::to_dto).collect(),
         }
     }
 }
 
-#[derive(Serialize)]
-pub struct RoleDto {
-    pub id: i64,
-    pub code: String,
-    pub name: String,
-    pub scope: String,
+/// Доменный тип роли <-> тип API (одинаковые варианты, разные крейты).
+pub fn role_scope_to_api(s: RoleScope) -> auth_types::RoleScope {
+    match s {
+        RoleScope::Global => auth_types::RoleScope::Global,
+        RoleScope::Scoped => auth_types::RoleScope::Scoped,
+    }
 }
 
-impl From<Role> for RoleDto {
-    fn from(r: Role) -> Self {
-        Self {
-            id: r.id.0,
-            code: r.code.as_str().to_owned(),
-            name: r.name,
-            scope: r.scope.as_str().to_owned(),
+pub fn role_scope_from_api(s: auth_types::RoleScope) -> RoleScope {
+    match s {
+        auth_types::RoleScope::Global => RoleScope::Global,
+        auth_types::RoleScope::Scoped => RoleScope::Scoped,
+    }
+}
+
+impl ToDto for Role {
+    type Dto = RoleDto;
+    fn to_dto(self) -> RoleDto {
+        RoleDto {
+            id: self.id.0,
+            code: self.code.as_str().to_owned(),
+            name: self.name,
+            scope: role_scope_to_api(self.scope),
         }
     }
 }
 
-#[derive(Serialize)]
-pub struct PermissionDto {
-    pub id: i64,
-    pub code: String,
-    pub description: String,
-}
-
-impl From<Permission> for PermissionDto {
-    fn from(p: Permission) -> Self {
-        Self {
-            id: p.id.0,
-            code: p.code.as_str().to_owned(),
-            description: p.description,
+impl ToDto for Permission {
+    type Dto = PermissionDto;
+    fn to_dto(self) -> PermissionDto {
+        PermissionDto {
+            id: self.id.0,
+            code: self.code.as_str().to_owned(),
+            description: self.description,
         }
     }
 }
 
-#[derive(Serialize)]
-pub struct SessionDto {
-    pub id: i64,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub expires_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl From<Session> for SessionDto {
-    fn from(s: Session) -> Self {
-        Self {
-            id: s.id.0,
-            created_at: s.created_at,
-            expires_at: s.expires_at,
+impl ToDto for Session {
+    type Dto = SessionDto;
+    fn to_dto(self) -> SessionDto {
+        SessionDto {
+            id: self.id.0,
+            created_at: self.created_at,
+            expires_at: self.expires_at,
         }
     }
 }
 
-#[derive(Serialize)]
-pub struct PageDto<T> {
-    pub items: Vec<T>,
-    pub page: i64,
-    pub per_page: i64,
-    pub total: i64,
-    pub total_pages: i64,
+impl ToDto for RuntimeSettings {
+    type Dto = SettingsDto;
+    fn to_dto(self) -> SettingsDto {
+        SettingsDto {
+            allow_self_registration: self.allow_self_registration,
+        }
+    }
 }
 
-impl<T, U: From<T>> From<Page<T>> for PageDto<U> {
-    fn from(p: Page<T>) -> Self {
-        let total_pages = p.total_pages();
-        Self {
-            items: p.items.into_iter().map(Into::into).collect(),
-            page: p.page,
-            per_page: p.per_page,
-            total: p.total,
+impl ToDto for AuditRecord {
+    type Dto = AuditDto;
+    fn to_dto(self) -> AuditDto {
+        AuditDto {
+            id: self.id,
+            at: self.at,
+            actor_id: self.actor.map(|a| a.0),
+            action: self.action,
+            target_type: self.target_type,
+            target_id: self.target_id,
+            scope: self.scope.map(|s| s.as_str().to_owned()),
+            details: self.details,
+        }
+    }
+}
+
+impl<T: ToDto> ToDto for Page<T> {
+    type Dto = PageDto<T::Dto>;
+    fn to_dto(self) -> PageDto<T::Dto> {
+        let total_pages = self.total_pages();
+        PageDto {
+            items: self.items.into_iter().map(ToDto::to_dto).collect(),
+            page: self.page,
+            per_page: self.per_page,
+            total: self.total,
             total_pages,
         }
     }
 }
 
-/// `expose_secret()` здесь единственный оправданный вызов во всём auth-api:
-/// токен уходит клиенту ровно один раз, в теле HTTP-ответа.
-#[derive(Serialize)]
-pub struct TokenPairDto {
-    pub access_token: String,
-    pub access_expires_at: chrono::DateTime<chrono::Utc>,
-    /// `None` в режиме cookie: refresh-токен уходит в httpOnly-cookie, а не в тело,
-    /// чтобы JavaScript страницы (и XSS в нём) не мог его прочитать.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub refresh_token: Option<String>,
-    pub refresh_expires_at: chrono::DateTime<chrono::Utc>,
-}
-
-impl From<TokenPair> for TokenPairDto {
-    fn from(t: TokenPair) -> Self {
-        Self {
-            access_token: t.access_token.expose_secret().to_owned(),
-            access_expires_at: t.access_expires_at,
-            refresh_token: Some(t.refresh_token.expose_secret().to_owned()),
-            refresh_expires_at: t.refresh_expires_at,
-        }
+impl<T: ToDto> ToDto for Vec<T> {
+    type Dto = Vec<T::Dto>;
+    fn to_dto(self) -> Vec<T::Dto> {
+        self.into_iter().map(ToDto::to_dto).collect()
     }
 }
 
-#[derive(Deserialize)]
-pub struct PageQuery {
-    pub page: Option<i64>,
-    pub per_page: Option<i64>,
-    pub search: Option<String>,
+/// `expose_secret()` здесь единственный оправданный вызов во всём auth-api:
+/// токен уходит клиенту ровно один раз, в теле HTTP-ответа.
+impl ToDto for TokenPair {
+    type Dto = TokenPairDto;
+    fn to_dto(self) -> TokenPairDto {
+        TokenPairDto {
+            access_token: self.access_token.expose_secret().to_owned(),
+            access_expires_at: self.access_expires_at,
+            refresh_token: Some(self.refresh_token.expose_secret().to_owned()),
+            refresh_expires_at: self.refresh_expires_at,
+        }
+    }
 }

@@ -6,9 +6,10 @@ version = 4
 name = "admin-ui"
 version = "0.1.0"
 dependencies = [
+ "auth-client",
+ "auth-types",
  "console_error_panic_hook",
  "futures",
- "gloo-net 0.7.0",
  "js-sys",
  "leptos",
  "leptos_router",
@@ -242,6 +243,7 @@ name = "auth-api"
 version = "0.2.0"
 dependencies = [
  "auth-core",
+ "auth-types",
  "axum",
  "chrono",
  "governor",
@@ -256,6 +258,21 @@ dependencies = [
  "tower_governor",
  "tracing",
  "tracing-opentelemetry",
+]
+
+[[package]]
+name = "auth-client"
+version = "0.2.0"
+dependencies = [
+ "auth-types",
+ "futures",
+ "gloo-net 0.7.0",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
@@ -339,6 +356,16 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "auth-types"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "secrecy",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,0 +1,25 @@
+[package]
+name = "auth-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Wire types of the auth HTTP API, shared by the server (auth-api) and clients (admin-ui, WASM)"
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# `From<Secret> for secrecy::SecretString` — нужно серверу; клиентам (wasm) не нужно.
+secrecy = ["dep:secrecy"]
+
+[dependencies]
+serde.workspace = true
+chrono.workspace = true
+secrecy = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
