@@ -166,6 +166,31 @@ pub struct NewSession {
     pub token_hash: TokenHash,
     pub created_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+    /// Время входа; при ротации — из предыдущей сессии.
+    pub started_at: DateTime<Utc>,
+    pub user_agent: Option<String>,
+    pub ip: Option<String>,
+}
+
+/// Откуда пришёл запрос: сохраняется в сессии, чтобы показать «мои устройства».
+/// Только для отображения — ни на какие проверки не влияет.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClientInfo {
+    pub user_agent: Option<String>,
+    pub ip: Option<String>,
+}
+
+impl ClientInfo {
+    /// Длинный User-Agent обрезаем: это чужой ввод, хранить мегабайты незачем.
+    const MAX_USER_AGENT: usize = 300;
+
+    pub fn new(user_agent: Option<&str>, ip: Option<String>) -> Self {
+        let user_agent = user_agent
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(Self::MAX_USER_AGENT).collect());
+        Self { user_agent, ip }
+    }
 }
 
 /// Свежий refresh-токен: `token` отдаётся клиенту один раз, `hash` уходит в БД.
@@ -206,6 +231,20 @@ pub trait UserRepository: Send + Sync {
     /// Новый пользователь по умолчанию считается подтверждённым (админ/первый админ);
     /// самостоятельная регистрация сбрасывает флаг, ссылка из письма ставит.
     async fn set_email_verified(&self, tx: &mut dyn Tx, id: UserId, verified: bool) -> Result<()>;
+
+    /// Неверный пароль: атомарно `failed_logins + 1`, возвращает новое значение.
+    /// Без транзакции — не открываем её на каждый чужой ввод.
+    async fn record_failed_login(&self, id: UserId) -> Result<u32>;
+
+    async fn set_locked_until(
+        &self,
+        tx: &mut dyn Tx,
+        id: UserId,
+        until: chrono::DateTime<chrono::Utc>,
+    ) -> Result<()>;
+
+    /// Обнулить счётчик и снять блокировку (успешный вход, сброс пароля, админ).
+    async fn clear_login_failures(&self, tx: &mut dyn Tx, id: UserId) -> Result<()>;
 
     /// Назначения ролей и сессии пользователя удаляются вместе с ним, в той же `tx`.
     /// Не может оставить систему без активного администратора: если до операции

@@ -18,6 +18,9 @@ struct SessionRow {
     expires_at: DateTime<Utc>,
     revoked_at: Option<DateTime<Utc>>,
     rotated: bool,
+    started_at: DateTime<Utc>,
+    user_agent: Option<String>,
+    ip: Option<String>,
 }
 
 impl From<SessionRow> for Session {
@@ -29,6 +32,9 @@ impl From<SessionRow> for Session {
             expires_at: r.expires_at,
             revoked_at: r.revoked_at,
             rotated: r.rotated,
+            started_at: r.started_at,
+            user_agent: r.user_agent,
+            ip: r.ip,
         }
     }
 }
@@ -50,15 +56,19 @@ impl SessionRepository for PgSessionRepository {
         let conn = PgTx::from_dyn(tx)?.conn();
         let row: SessionRow = sqlx::query_as(
             r#"
-            insert into sessions (user_id, token_hash, created_at, expires_at)
-            values ($1, $2, $3, $4)
-            returning id, user_id, created_at, expires_at, revoked_at, rotated
+            insert into sessions
+                (user_id, token_hash, created_at, expires_at, started_at, user_agent, ip)
+            values ($1, $2, $3, $4, $5, $6, $7)
+            returning id, user_id, created_at, expires_at, revoked_at, rotated, started_at, user_agent, ip
             "#,
         )
         .bind(new.user_id.0)
         .bind(new.token_hash.as_str())
         .bind(new.created_at)
         .bind(new.expires_at)
+        .bind(new.started_at)
+        .bind(new.user_agent.as_deref())
+        .bind(new.ip.as_deref())
         .fetch_one(conn)
         .await
         .map_err(map_db_error)?;
@@ -68,7 +78,7 @@ impl SessionRepository for PgSessionRepository {
     #[instrument(skip(self), err)]
     async fn find_by_id(&self, id: SessionId) -> Result<Option<Session>> {
         let row: Option<SessionRow> = sqlx::query_as(
-            "select id, user_id, created_at, expires_at, revoked_at, rotated from sessions where id = $1",
+            "select id, user_id, created_at, expires_at, revoked_at, rotated, started_at, user_agent, ip from sessions where id = $1",
         )
         .bind(id.0)
         .fetch_optional(&self.pool)
@@ -80,7 +90,7 @@ impl SessionRepository for PgSessionRepository {
     #[instrument(skip_all, err)]
     async fn find_by_token_hash(&self, hash: &TokenHash) -> Result<Option<Session>> {
         let row: Option<SessionRow> = sqlx::query_as(
-            "select id, user_id, created_at, expires_at, revoked_at, rotated from sessions where token_hash = $1"
+            "select id, user_id, created_at, expires_at, revoked_at, rotated, started_at, user_agent, ip from sessions where token_hash = $1"
         )
         .bind(hash.as_str())
         .fetch_optional(&self.pool)
@@ -93,7 +103,7 @@ impl SessionRepository for PgSessionRepository {
     async fn list_active(&self, user: UserId, now: DateTime<Utc>) -> Result<Vec<Session>> {
         let rows: Vec<SessionRow> = sqlx::query_as(
             r#"
-            select id, user_id, created_at, expires_at, revoked_at, rotated from sessions
+            select id, user_id, created_at, expires_at, revoked_at, rotated, started_at, user_agent, ip from sessions
             where user_id = $1 and revoked_at is null and expires_at > $2
             order by created_at desc
             "#,
@@ -120,7 +130,7 @@ impl SessionRepository for PgSessionRepository {
         let conn = PgTx::from_dyn(tx)?.conn();
 
         let old_row: Option<SessionRow> = sqlx::query_as(
-            "select id, user_id, created_at, expires_at, revoked_at, rotated from sessions where id = $1 for update"
+            "select id, user_id, created_at, expires_at, revoked_at, rotated, started_at, user_agent, ip from sessions where id = $1 for update"
         )
         .bind(old.0)
         .fetch_optional(&mut *conn)
@@ -140,15 +150,19 @@ impl SessionRepository for PgSessionRepository {
 
         let new_row: SessionRow = sqlx::query_as(
             r#"
-            insert into sessions (user_id, token_hash, created_at, expires_at)
-            values ($1, $2, $3, $4)
-            returning id, user_id, created_at, expires_at, revoked_at, rotated
+            insert into sessions
+                (user_id, token_hash, created_at, expires_at, started_at, user_agent, ip)
+            values ($1, $2, $3, $4, $5, $6, $7)
+            returning id, user_id, created_at, expires_at, revoked_at, rotated, started_at, user_agent, ip
             "#,
         )
         .bind(next.user_id.0)
         .bind(next.token_hash.as_str())
         .bind(next.created_at)
         .bind(next.expires_at)
+        .bind(next.started_at)
+        .bind(next.user_agent.as_deref())
+        .bind(next.ip.as_deref())
         .fetch_one(&mut *conn)
         .await
         .map_err(map_db_error)?;

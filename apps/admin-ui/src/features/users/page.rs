@@ -8,7 +8,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use super::{
-    dialogs::{DeleteDialog, PasswordDialog, UserFormDialog},
+    dialogs::{DeleteDialog, PasswordDialog, SessionsDialog, UserFormDialog},
     service::use_users,
     types::{RoleAssignmentDto, UserDto},
 };
@@ -26,6 +26,7 @@ enum Modal {
     Edit(UserDto),
     Password(UserDto),
     Delete(UserDto),
+    Sessions(UserDto),
 }
 
 #[component]
@@ -93,6 +94,16 @@ pub fn UsersPage() -> impl IntoView {
         error.set(None);
         spawn_local(async move {
             match users.set_active(user.id, !user.is_active).await {
+                Ok(()) => reload.update(|n| *n += 1),
+                Err(e) => error.set(Some(e.to_string())),
+            }
+        });
+    };
+
+    let unlock = move |user: UserDto| {
+        error.set(None);
+        spawn_local(async move {
+            match users.unlock(user.id).await {
                 Ok(()) => reload.update(|n| *n += 1),
                 Err(e) => error.set(Some(e.to_string())),
             }
@@ -185,6 +196,7 @@ pub fn UsersPage() -> impl IntoView {
                                                     user=user
                                                     modal=modal
                                                     on_toggle_active=toggle_active
+                                                    on_unlock=unlock
                                                 />
                                             }
                                         })
@@ -219,6 +231,9 @@ pub fn UsersPage() -> impl IntoView {
                     view! { <DeleteDialog user=user on_close=close on_saved=saved /> }
                         .into_any()
                 }
+                Modal::Sessions(user) => {
+                    view! { <SessionsDialog user=user on_close=close /> }.into_any()
+                }
             }}
         </div>
     }
@@ -230,7 +245,15 @@ fn UserRow(
     user: UserDto,
     modal: RwSignal<Modal>,
     on_toggle_active: impl Fn(UserDto) + Copy + 'static,
+    on_unlock: impl Fn(UserDto) + Copy + 'static,
 ) -> impl IntoView {
+    // Сколько минут ещё заблокирован вход (перебор пароля); None — не заблокирован.
+    let locked_minutes = user.locked_until.and_then(|t| {
+        let left_ms = t.timestamp_millis() as f64 - js_sys::Date::now();
+        (left_ms > 0.0).then(|| (left_ms / 60_000.0).ceil() as i64)
+    });
+    let u_unlock = user.clone();
+    let u_sessions = user.clone();
     // Кнопки без нужного права скрыты (атрибут hidden реагирует на загрузку прав).
     let can = use_permissions();
     let no_manage = move || !can.has(perm::USERS_MANAGE);
@@ -266,6 +289,18 @@ fn UserRow(
             <td>{user.roles.iter().map(role_badge).collect_view()}</td>
             <td>
                 <span class=status_class>{status_text}</span>
+                {locked_minutes
+                    .map(|m| {
+                        view! {
+                            " "
+                            <span
+                                class="badge badge--danger"
+                                title="Слишком много неверных паролей подряд"
+                            >
+                                {format!("Вход заблокирован ещё {m} мин")}
+                            </span>
+                        }
+                    })}
             </td>
             <td class="table__actions">
                 <button
@@ -285,6 +320,24 @@ fn UserRow(
                     on:click=move |_| modal.set(Modal::Password(u_pw.clone()))
                 >
                     <i class="ti ti-key" aria-hidden="true"></i>
+                </button>
+                <button
+                    class="btn btn--ghost btn--icon"
+                    title="Устройства и сессии"
+                    aria-label="Устройства и сессии"
+                    hidden=no_manage
+                    on:click=move |_| modal.set(Modal::Sessions(u_sessions.clone()))
+                >
+                    <i class="ti ti-devices" aria-hidden="true"></i>
+                </button>
+                <button
+                    class="btn btn--ghost btn--icon"
+                    title="Разблокировать вход"
+                    aria-label="Разблокировать вход"
+                    hidden=move || no_manage() || locked_minutes.is_none()
+                    on:click=move |_| on_unlock(u_unlock.clone())
+                >
+                    <i class="ti ti-lock-open" aria-hidden="true"></i>
                 </button>
                 <button
                     class="btn btn--ghost btn--icon"

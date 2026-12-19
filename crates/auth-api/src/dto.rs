@@ -5,7 +5,7 @@
 //! этого крейта (orphan rule), поэтому преобразования — через свой трейт `ToDto`.
 
 use auth_core::{
-    domain::{Permission, Role, RoleAssignment, RoleScope, RuntimeSettings, Session},
+    domain::{Permission, Role, RoleAssignment, RoleScope, RuntimeSettings, Session, SessionId},
     ports::{AuditRecord, Page},
     service::{TokenPair, UserWithRoles},
 };
@@ -43,6 +43,7 @@ impl ToDto for UserWithRoles {
             second_name: self.user.second_name,
             is_active: self.user.is_active,
             email_verified: self.user.email_verified,
+            locked_until: self.user.locked_until,
             roles: self.roles.into_iter().map(ToDto::to_dto).collect(),
         }
     }
@@ -86,14 +87,16 @@ impl ToDto for Permission {
     }
 }
 
-impl ToDto for Session {
-    type Dto = SessionDto;
-    fn to_dto(self) -> SessionDto {
-        SessionDto {
-            id: self.id.0,
-            created_at: self.created_at,
-            expires_at: self.expires_at,
-        }
+/// `current` — сессия, из которой пришёл запрос (отмечается «это устройство»).
+pub fn session_dto(s: Session, current: Option<SessionId>) -> SessionDto {
+    SessionDto {
+        id: s.id.0,
+        started_at: s.started_at,
+        last_active_at: s.created_at,
+        expires_at: s.expires_at,
+        user_agent: s.user_agent,
+        ip: s.ip,
+        current: current == Some(s.id),
     }
 }
 

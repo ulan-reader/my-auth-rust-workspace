@@ -237,6 +237,9 @@ async fn session_rotate_and_replay_detection() {
                 token_hash: TokenHash::new("hash-1"),
                 created_at: now,
                 expires_at: now + TimeDelta::try_days(30).unwrap(),
+                started_at: now,
+                user_agent: None,
+                ip: None,
             },
         )
         .await
@@ -253,6 +256,9 @@ async fn session_rotate_and_replay_detection() {
                 token_hash: TokenHash::new("hash-2"),
                 created_at: now,
                 expires_at: now + TimeDelta::try_days(30).unwrap(),
+                started_at: now,
+                user_agent: None,
+                ip: None,
             },
             now,
         )
@@ -272,6 +278,9 @@ async fn session_rotate_and_replay_detection() {
                 token_hash: TokenHash::new("hash-3"),
                 created_at: now,
                 expires_at: now + TimeDelta::try_days(30).unwrap(),
+                started_at: now,
+                user_agent: None,
+                ip: None,
             },
             now,
         )
@@ -420,6 +429,9 @@ async fn session_purge_stale_removes_expired_and_old_revoked_but_keeps_live() {
                 token_hash: TokenHash::new("purge-expired"),
                 created_at: long_ago,
                 expires_at: long_ago,
+                started_at: long_ago,
+                user_agent: None,
+                ip: None,
             },
         )
         .await
@@ -433,6 +445,9 @@ async fn session_purge_stale_removes_expired_and_old_revoked_but_keeps_live() {
                 token_hash: TokenHash::new("purge-live"),
                 created_at: now,
                 expires_at: now + TimeDelta::try_days(30).unwrap(),
+                started_at: now,
+                user_agent: None,
+                ip: None,
             },
         )
         .await

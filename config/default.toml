@@ -22,6 +22,8 @@ acquire_timeout_secs = 5
 [auth]
 access_ttl_secs = 900
 refresh_ttl_secs = 2592000
+# Неверных паролей подряд до временной блокировки (1, 5, затем 15 минут); 0 — выключено.
+lockout_threshold = 5
 
 [crypto.argon2]
 m_cost_kib = 19456

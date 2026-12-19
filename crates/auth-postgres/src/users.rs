@@ -18,6 +18,8 @@ pub(crate) struct UserRow {
     second_name: String,
     is_active: bool,
     email_verified: bool,
+    failed_logins: i32,
+    locked_until: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl UserRow {
@@ -32,6 +34,8 @@ impl UserRow {
             second_name: self.second_name,
             is_active: self.is_active,
             email_verified: self.email_verified,
+            failed_logins: u32::try_from(self.failed_logins).unwrap_or(0),
+            locked_until: self.locked_until,
         })
     }
 }
@@ -51,7 +55,7 @@ impl UserRepository for PgUserRepository {
     #[instrument(skip(self), err)]
     async fn find_by_id(&self, id: UserId) -> Result<Option<User>> {
         let row: Option<UserRow> =
-            sqlx::query_as("select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified from users where id = $1")
+            sqlx::query_as("select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until from users where id = $1")
                 .bind(id.0)
                 .fetch_optional(&self.pool)
                 .await
@@ -62,7 +66,7 @@ impl UserRepository for PgUserRepository {
     #[instrument(skip_all, err)]
     async fn find_credentials_by_email(&self, email: &Email) -> Result<Option<UserCredentials>> {
         let row: Option<UserRow> = sqlx::query_as(
-            "select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified from users where email = $1"
+            "select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until from users where email = $1"
         )
         .bind(email.as_str())
         .fetch_optional(&self.pool)
@@ -99,7 +103,7 @@ impl UserRepository for PgUserRepository {
 
         let rows: Vec<UserRow> = sqlx::query_as(
             r#"
-            select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified
+            select id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until
             from users
             where (
                 $1::text is null
@@ -133,7 +137,7 @@ impl UserRepository for PgUserRepository {
             r#"
             insert into users (email, password_hash, first_name, second_name)
             values ($1, $2, $3, $4)
-            returning id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified
+            returning id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until
             "#,
         )
         .bind(new.email.as_str())
@@ -153,7 +157,7 @@ impl UserRepository for PgUserRepository {
             r#"
             update users set email = $1, first_name = $2, second_name = $3
             where id = $4
-            returning id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified
+            returning id, email, password_hash, first_name, second_name, is_active, email_verified_at is not null as email_verified, failed_logins, locked_until
             "#,
         )
         .bind(upd.email.as_str())
@@ -200,6 +204,47 @@ impl UserRepository for PgUserRepository {
         if res.rows_affected() == 0 {
             return Err(AuthError::NotFound);
         }
+        Ok(())
+    }
+
+    #[instrument(skip(self), err)]
+    async fn record_failed_login(&self, id: UserId) -> Result<u32> {
+        let failed: i32 = sqlx::query_scalar(
+            "update users set failed_logins = failed_logins + 1 where id = $1 returning failed_logins",
+        )
+        .bind(id.0)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_db_error)?
+        .ok_or(AuthError::NotFound)?;
+        Ok(u32::try_from(failed).unwrap_or(0))
+    }
+
+    #[instrument(skip(self, tx), err)]
+    async fn set_locked_until(
+        &self,
+        tx: &mut dyn Tx,
+        id: UserId,
+        until: chrono::DateTime<chrono::Utc>,
+    ) -> Result<()> {
+        let conn = PgTx::from_dyn(tx)?.conn();
+        sqlx::query("update users set locked_until = $1 where id = $2")
+            .bind(until)
+            .bind(id.0)
+            .execute(conn)
+            .await
+            .map_err(map_db_error)?;
+        Ok(())
+    }
+
+    #[instrument(skip(self, tx), err)]
+    async fn clear_login_failures(&self, tx: &mut dyn Tx, id: UserId) -> Result<()> {
+        let conn = PgTx::from_dyn(tx)?.conn();
+        sqlx::query("update users set failed_logins = 0, locked_until = null where id = $1")
+            .bind(id.0)
+            .execute(conn)
+            .await
+            .map_err(map_db_error)?;
         Ok(())
     }
 

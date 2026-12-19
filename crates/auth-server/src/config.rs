@@ -32,6 +32,8 @@ fn default_refresh_ttl() -> i64 {
 pub struct AuthPolicyConfig {
     pub access_ttl_secs: i64,
     pub refresh_ttl_secs: i64,
+    /// Неверных паролей подряд до временной блокировки аккаунта; 0 — не блокировать.
+    pub lockout_threshold: u32,
 }
 
 impl Default for AuthPolicyConfig {
@@ -39,6 +41,7 @@ impl Default for AuthPolicyConfig {
         Self {
             access_ttl_secs: default_access_ttl(),
             refresh_ttl_secs: default_refresh_ttl(),
+            lockout_threshold: 5,
         }
     }
 }
@@ -49,7 +52,7 @@ impl AuthPolicyConfig {
             .ok_or_else(|| AuthError::validation("access_ttl_secs вне диапазона"))?;
         let refresh = TimeDelta::try_seconds(self.refresh_ttl_secs)
             .ok_or_else(|| AuthError::validation("refresh_ttl_secs вне диапазона"))?;
-        AuthPolicy::new(access, refresh)
+        Ok(AuthPolicy::new(access, refresh)?.with_lockout_threshold(self.lockout_threshold))
     }
 }
 

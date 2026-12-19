@@ -234,6 +234,17 @@ pub struct User {
     /// Email подтверждён по ссылке из письма. Созданные админом и первый админ —
     /// подтверждены сразу; при самостоятельной регистрации — нет.
     pub email_verified: bool,
+    /// Неудачных входов подряд (успешный вход обнуляет).
+    pub failed_logins: u32,
+    /// Вход запрещён до этого момента — защита от перебора пароля.
+    pub locked_until: Option<DateTime<Utc>>,
+}
+
+impl User {
+    /// Аккаунт временно заблокирован после серии неверных паролей.
+    pub fn is_locked(&self, now: DateTime<Utc>) -> bool {
+        self.locked_until.is_some_and(|t| t > now)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -263,7 +274,14 @@ pub struct RoleAssignment {
 pub struct Session {
     pub id: SessionId,
     pub user_id: UserId,
+    /// Когда выдан этот refresh-токен — то есть последний вход или обновление токенов.
     pub created_at: DateTime<Utc>,
+    /// Когда был вход. При ротации переходит в новую сессию: одно устройство —
+    /// одна строка в списке, сколько бы раз ни обновлялись токены.
+    pub started_at: DateTime<Utc>,
+    /// Браузер/приложение (заголовок User-Agent) и IP — чтобы человек узнал своё устройство.
+    pub user_agent: Option<String>,
+    pub ip: Option<String>,
     pub expires_at: DateTime<Utc>,
     pub revoked_at: Option<DateTime<Utc>>,
     /// Сессию закрыла ротация: её refresh-токен уже обменян на новый.

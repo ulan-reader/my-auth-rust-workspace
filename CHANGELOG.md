@@ -11,6 +11,21 @@ the minor version.
 
 ### Added
 
+- **«My devices».** Sessions remember the login time, User-Agent and IP; on refresh
+  rotation they carry over, so one device stays one row. `GET /auth/me/sessions`
+  (current one marked), `DELETE /auth/me/sessions/{id}`; admins: `GET /users/{id}/sessions`,
+  `DELETE /users/{id}/sessions/{session_id}`. `SessionDto` reworked (`started_at`,
+  `last_active_at`, `user_agent`, `ip`, `current`, `device()`). Core: `login_from`,
+  `refresh_from`, `register_from` with `ClientInfo`. Admin UI: devices table in «My
+  profile» and a sessions dialog per user. Audit `auth.session.revoke`.
+
+- **Per-account brute-force protection.** After `auth.lockout_threshold` (default 5)
+  wrong passwords in a row the account is locked for 1, then 5, then 15 minutes (never
+  permanently, so nobody can lock someone else out for good). While locked, login
+  answers like a wrong password. A successful login and a password reset by email
+  clear the counter; admins can unlock via `POST /users/{id}/unlock`. `UserDto.locked_until`;
+  audit `user.lock` / `user.unlock`. Admin UI: lock badge and «Unlock» button.
+
 - **Email verification.** Runtime setting `email_verification`: `off` (default),
   `block` (no login until the link is opened) or `restrict` (login allowed, but
   roles don't apply). Only self-registered users start unverified; existing users,

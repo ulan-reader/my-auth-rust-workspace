@@ -200,6 +200,8 @@ impl MemUsers {
             second_name: "User".into(),
             is_active,
             email_verified: true,
+            failed_logins: 0,
+            locked_until: None,
         };
         self.rows
             .lock()
@@ -268,6 +270,8 @@ impl UserRepository for MemUsers {
             second_name: new.second_name.clone(),
             is_active: true,
             email_verified: true,
+            failed_logins: 0,
+            locked_until: None,
         };
         rows.push((user.clone(), new.password_hash.clone()));
         Ok(user)
@@ -325,6 +329,42 @@ impl UserRepository for MemUsers {
         Ok(())
     }
 
+    async fn record_failed_login(&self, id: UserId) -> Result<u32> {
+        let mut rows = self.rows.lock().unwrap();
+        let row = rows
+            .iter_mut()
+            .find(|(u, _)| u.id == id)
+            .ok_or(AuthError::NotFound)?;
+        row.0.failed_logins += 1;
+        Ok(row.0.failed_logins)
+    }
+
+    async fn set_locked_until(
+        &self,
+        _tx: &mut dyn Tx,
+        id: UserId,
+        until: chrono::DateTime<chrono::Utc>,
+    ) -> Result<()> {
+        let mut rows = self.rows.lock().unwrap();
+        let row = rows
+            .iter_mut()
+            .find(|(u, _)| u.id == id)
+            .ok_or(AuthError::NotFound)?;
+        row.0.locked_until = Some(until);
+        Ok(())
+    }
+
+    async fn clear_login_failures(&self, _tx: &mut dyn Tx, id: UserId) -> Result<()> {
+        let mut rows = self.rows.lock().unwrap();
+        let row = rows
+            .iter_mut()
+            .find(|(u, _)| u.id == id)
+            .ok_or(AuthError::NotFound)?;
+        row.0.failed_logins = 0;
+        row.0.locked_until = None;
+        Ok(())
+    }
+
     async fn delete(&self, _tx: &mut dyn Tx, id: UserId) -> Result<()> {
         let mut rows = self.rows.lock().unwrap();
         let before = rows.len();
@@ -365,6 +405,9 @@ impl SessionRepository for MemSessions {
             user_id: new.user_id,
             created_at: new.created_at,
             expires_at: new.expires_at,
+            started_at: new.started_at,
+            user_agent: new.user_agent.clone(),
+            ip: new.ip.clone(),
             revoked_at: None,
             rotated: false,
         };
@@ -422,6 +465,9 @@ impl SessionRepository for MemSessions {
             user_id: next.user_id,
             created_at: next.created_at,
             expires_at: next.expires_at,
+            started_at: next.started_at,
+            user_agent: next.user_agent.clone(),
+            ip: next.ip.clone(),
             revoked_at: None,
             rotated: false,
         };

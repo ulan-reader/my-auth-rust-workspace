@@ -427,3 +427,62 @@ async fn register_in_block_mode_needs_email_verification() {
         "без подтверждения не пускаем"
     );
 }
+
+#[tokio::test]
+async fn my_sessions_show_device_and_ip() {
+    let h = Harness::new();
+    h.users.seed(EMAIL, PASSWORD, true);
+    let app = app(&h);
+    let ua = "Mozilla/5.0 (Windows NT 10.0) Chrome/131.0 Safari/537.36";
+    let (_, _, login) = send(
+        &app,
+        request(
+            Method::POST,
+            "/auth/login",
+            &[("user-agent", ua)],
+            Some(login_body()),
+        ),
+    )
+    .await;
+    let bearer = format!("Bearer {}", login["access_token"].as_str().unwrap());
+
+    let (status, _, list) = send(
+        &app,
+        request(
+            Method::GET,
+            "/auth/me/sessions",
+            &[("authorization", &bearer)],
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let list = list.as_array().unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["user_agent"], ua);
+    assert_eq!(list[0]["ip"], "127.0.0.1");
+    assert_eq!(list[0]["current"], true);
+
+    let id = list[0]["id"].as_i64().unwrap();
+    let (status, _, _) = send(
+        &app,
+        request(
+            Method::DELETE,
+            &format!("/auth/me/sessions/{id}"),
+            &[("authorization", &bearer)],
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = send(
+        &app,
+        request(Method::GET, "/auth/me", &[("authorization", &bearer)], None),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "сессия закрыта — токен больше не работает"
+    );
+}

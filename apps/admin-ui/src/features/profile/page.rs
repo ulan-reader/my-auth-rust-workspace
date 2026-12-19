@@ -2,8 +2,10 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use super::service::use_profile;
+use auth_types::SessionDto;
+
 use crate::{
-    components::alert::ErrorAlert,
+    components::{alert::ErrorAlert, sessions::SessionsTable},
     features::{roles::types::permission_group_label, users::types::UserDto},
 };
 
@@ -260,6 +262,30 @@ fn Sessions() -> impl IntoView {
     let confirming = RwSignal::new(false);
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
+    let sessions = RwSignal::new(Vec::<SessionDto>::new());
+    let revoking = RwSignal::new(Option::<i64>::None);
+
+    let load = move || {
+        spawn_local(async move {
+            match profile.sessions().await {
+                Ok(list) => sessions.set(list),
+                Err(e) => error.set(Some(e.to_string())),
+            }
+        });
+    };
+    load();
+
+    let revoke = Callback::new(move |id: i64| {
+        revoking.set(Some(id));
+        error.set(None);
+        spawn_local(async move {
+            if let Err(e) = profile.revoke_session(id).await {
+                error.set(Some(e.to_string()));
+            }
+            revoking.set(None);
+            load();
+        });
+    });
 
     let logout_all = move |_| {
         pending.set(true);
@@ -275,7 +301,11 @@ fn Sessions() -> impl IntoView {
 
     view! {
         <div class="card">
-            <h2>"Сессии"</h2>
+            <h2>"Мои устройства"</h2>
+            <p class="hint">
+                "Где сейчас выполнен вход. Незнакомое устройство — завершите его сессию и смените пароль."
+            </p>
+            <SessionsTable sessions=sessions on_revoke=revoke pending=revoking />
             <div class="card__row">
                 <div>
                     <div>"Выйти со всех устройств"</div>

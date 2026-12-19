@@ -279,6 +279,58 @@ impl UserService {
         Ok(())
     }
 
+    /// Активные сессии (устройства) пользователя — для карточки в админке.
+    pub async fn sessions(&self, actor: &AuthContext, id: UserId) -> Result<Vec<Session>> {
+        self.access
+            .require_permission(actor, perm::USERS_MANAGE, None)
+            .await?;
+        self.access.require_covers_user(actor, id).await?;
+        self.sessions.list_active(id, self.clock.now()).await
+    }
+
+    /// Завершить одну сессию пользователя (например, подозрительный вход).
+    #[instrument(skip_all, fields(actor = %actor.user_id(), target = %id, session = session.0), err(level = Level::WARN))]
+    pub async fn revoke_session(
+        &self,
+        actor: &AuthContext,
+        id: UserId,
+        session: SessionId,
+    ) -> Result<()> {
+        self.access
+            .require_permission(actor, perm::USERS_MANAGE, None)
+            .await?;
+        self.access.require_covers_user(actor, id).await?;
+
+        let mut tx = self.uow.begin().await?;
+        self.sessions
+            .revoke(&mut *tx, id, session, self.clock.now())
+            .await?;
+        let event = Self::event(actor, audit_actions::AUTH_SESSION_REVOKE, id)
+            .detail("session_id", session.0.to_string());
+        self.audit.record(&mut *tx, &event).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Снять временную блокировку за перебор пароля (не ждать, пока истечёт).
+    #[instrument(skip_all, fields(actor = %actor.user_id(), target = %id), err(level = Level::WARN))]
+    pub async fn unlock(&self, actor: &AuthContext, id: UserId) -> Result<()> {
+        self.access
+            .require_permission(actor, perm::USERS_MANAGE, None)
+            .await?;
+        self.access.require_covers_user(actor, id).await?;
+        if self.users.find_by_id(id).await?.is_none() {
+            return Err(AuthError::NotFound);
+        }
+
+        let mut tx = self.uow.begin().await?;
+        self.users.clear_login_failures(&mut *tx, id).await?;
+        let event = Self::event(actor, audit_actions::USER_UNLOCK, id);
+        self.audit.record(&mut *tx, &event).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Роли и сессии удаляются вместе с пользователем (атомарно, внутри репозитория).
     #[instrument(skip_all, fields(actor = %actor.user_id(), target = %id), err(level = Level::WARN))]
     pub async fn delete(&self, actor: &AuthContext, id: UserId) -> Result<()> {

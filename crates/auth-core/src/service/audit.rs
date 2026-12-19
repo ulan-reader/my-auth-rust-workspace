@@ -36,9 +36,12 @@ pub mod audit_actions {
     pub const USER_PASSWORD_RESET: &str = "user.password.reset";
     pub const USER_EMAIL_VERIFY_REQUEST: &str = "user.email.verify_request";
     pub const USER_EMAIL_VERIFY: &str = "user.email.verify";
+    pub const USER_LOCK: &str = "user.lock";
+    pub const USER_UNLOCK: &str = "user.unlock";
     pub const AUTH_LOGIN: &str = "auth.login";
     pub const AUTH_LOGOUT: &str = "auth.logout";
     pub const AUTH_LOGOUT_ALL: &str = "auth.logout_all";
+    pub const AUTH_SESSION_REVOKE: &str = "auth.session.revoke";
     /// Предъявлен refresh-токен уже отозванной сессии: вероятная кража,
     /// все сессии пользователя отозваны. `actor = None` — это реакция системы.
     pub const AUTH_REFRESH_REPLAY: &str = "auth.refresh.replay";

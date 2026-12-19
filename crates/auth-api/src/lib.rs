@@ -140,6 +140,7 @@ fn build_cors(origins: &[String]) -> Result<CorsLayer, ConfigError> {
 
 pub fn router(state: ApiState, cfg: &ApiConfig) -> Result<Router, ConfigError> {
     let governor = rate_limit::build(&cfg.rate_limit)?;
+    let ip_extractor = rate_limit::ClientIpKeyExtractor::new(&cfg.rate_limit.trusted_proxies);
     Ok(Router::new()
         .nest("/users", routes::users::router())
         .nest("/roles", routes::roles::router())
@@ -149,6 +150,14 @@ pub fn router(state: ApiState, cfg: &ApiConfig) -> Result<Router, ConfigError> {
         .nest("/auth", routes::auth::router(governor.clone()))
         .nest("/setup", routes::setup::router(governor))
         .with_state(state)
+        .layer(axum::middleware::from_fn(
+            move |mut req: axum::extract::Request, next: axum::middleware::Next| {
+                use tower_governor::key_extractor::KeyExtractor;
+                let ip = ip_extractor.extract(&req).ok();
+                req.extensions_mut().insert(rate_limit::ClientIp(ip));
+                next.run(req)
+            },
+        ))
         .layer(TraceLayer::new_for_http())
         .layer(TimeoutLayer::with_status_code(
             axum::http::StatusCode::REQUEST_TIMEOUT,

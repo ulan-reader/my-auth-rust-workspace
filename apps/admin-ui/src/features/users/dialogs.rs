@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     auth::{perm, use_permissions},
-    components::{alert::ErrorAlert, dialog::Dialog},
+    components::{alert::ErrorAlert, dialog::Dialog, sessions::SessionsTable},
     // готовый выбор ролей из раздела ролей
     features::roles::picker::{use_role_picker, RolePickerField},
 };
@@ -336,6 +336,59 @@ pub fn DeleteDialog(
                         on:click=confirm
                     >
                         {move || if pending.get() { "Удаляем..." } else { "Удалить" }}
+                    </button>
+                </div>
+            </div>
+        </Dialog>
+    }
+}
+
+/// Активные сессии пользователя: где он сейчас вошёл, с возможностью завершить любую.
+#[component]
+pub fn SessionsDialog(user: UserDto, on_close: Callback<()>) -> impl IntoView {
+    let users = use_users();
+    let id = user.id;
+    let sessions = RwSignal::new(Vec::<auth_types::SessionDto>::new());
+    let error = RwSignal::new(Option::<String>::None);
+    let revoking = RwSignal::new(Option::<i64>::None);
+
+    let load = move || {
+        spawn_local(async move {
+            match users.sessions(id).await {
+                Ok(list) => sessions.set(list),
+                Err(e) => error.set(Some(e.to_string())),
+            }
+        });
+    };
+    load();
+
+    let revoke = Callback::new(move |session_id: i64| {
+        revoking.set(Some(session_id));
+        error.set(None);
+        spawn_local(async move {
+            if let Err(e) = users.revoke_session(id, session_id).await {
+                error.set(Some(e.to_string()));
+            }
+            revoking.set(None);
+            load();
+        });
+    });
+
+    view! {
+        <Dialog title="Устройства и сессии" on_close=on_close wide=true>
+            <div class="form">
+                <p>
+                    <strong>{user.display_name()}</strong>" ("{user.email.clone()}")"
+                </p>
+                <SessionsTable
+                    sessions=sessions
+                    on_revoke=revoke
+                    pending=revoking
+                />
+                <ErrorAlert message=error />
+                <div class="form__actions">
+                    <button type="button" class="btn" on:click=move |_| on_close.run(())>
+                        "Закрыть"
                     </button>
                 </div>
             </div>

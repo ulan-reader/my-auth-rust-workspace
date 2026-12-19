@@ -1,6 +1,6 @@
 //! Запросы раздела «Мой профиль» — всё про текущего пользователя (`/auth/me*`).
 
-use auth_types::{ChangePasswordRequest, ChangePasswordResponse, UserDto};
+use auth_types::{ChangePasswordRequest, ChangePasswordResponse, SessionDto, UserDto};
 
 use crate::api::{use_api, Api, ApiError, Method};
 
@@ -36,6 +36,14 @@ impl ProfileService {
             .send(Method::POST, "/auth/me/password", &body)
             .await?;
         Ok(resp.other_sessions_revoked)
+    }
+
+    pub async fn sessions(&self) -> Result<Vec<SessionDto>, ApiError> {
+        self.api.client().my_sessions().await
+    }
+
+    pub async fn revoke_session(&self, id: i64) -> Result<(), ApiError> {
+        self.api.client().revoke_my_session(id).await
     }
 
     /// Выйти со всех устройств, включая это: сервер отзывает все сессии,

@@ -57,6 +57,24 @@ impl UsersService {
             .await
     }
 
+    /// Активные сессии (устройства) пользователя.
+    pub async fn sessions(&self, id: i64) -> Result<Vec<auth_types::SessionDto>, ApiError> {
+        self.api.get(&format!("/users/{id}/sessions")).await
+    }
+
+    pub async fn revoke_session(&self, id: i64, session_id: i64) -> Result<(), ApiError> {
+        self.api
+            .delete(&format!("/users/{id}/sessions/{session_id}"))
+            .await
+    }
+
+    /// Снять временную блокировку за перебор пароля.
+    pub async fn unlock(&self, id: i64) -> Result<(), ApiError> {
+        self.api
+            .send(Method::POST, &format!("/users/{id}/unlock"), &())
+            .await
+    }
+
     pub async fn delete(&self, id: i64) -> Result<(), ApiError> {
         self.api.delete(&format!("/users/{id}")).await
     }

@@ -204,6 +204,8 @@ impl PasswordResetService {
         self.users
             .set_password_hash(&mut *tx, user_id, &new_hash)
             .await?;
+        // новый пароль задан владельцем почты — блокировку за перебор снимаем
+        self.users.clear_login_failures(&mut *tx, user_id).await?;
         let revoked = self
             .sessions
             .revoke_all_for_user(&mut *tx, user_id, now)

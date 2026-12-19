@@ -14,9 +14,9 @@ use crate::{
     AuthError, Result,
     domain::*,
     ports::{
-        AccessTokenCodec, AuditEvent, AuditRepository, Clock, NewSession, PasswordHasher,
-        RefreshTokenProvider, SessionRepository, SettingsRepository, Tx, UnitOfWork,
-        UserRepository,
+        AccessTokenCodec, AuditEvent, AuditRepository, ClientInfo, Clock, NewSession,
+        PasswordHasher, RefreshTokenProvider, SessionRepository, SettingsRepository, Tx,
+        UnitOfWork, UserRepository,
     },
 };
 
@@ -29,6 +29,23 @@ pub struct AuthPolicy {
     access_ttl: TimeDelta,
     refresh_ttl: TimeDelta,
     replay_grace: TimeDelta,
+    lockout_threshold: u32,
+}
+
+/// После скольких неверных паролей подряд аккаунт блокируется.
+const DEFAULT_LOCKOUT_THRESHOLD: u32 = 5;
+
+/// Блокировка растёт: каждые `lockout_threshold` неудач — 1, затем 5, затем 15 минут
+/// (дальше всё время 15). Навсегда не блокируем: иначе любой мог бы запереть чужой
+/// аккаунт, просто вводя неверный пароль.
+const LOCKOUT_STEPS_MINUTES: [i64; 3] = [1, 5, 15];
+
+fn lockout_duration(failed: u32, threshold: u32) -> Option<TimeDelta> {
+    if threshold == 0 || failed == 0 || failed % threshold != 0 {
+        return None;
+    }
+    let step = ((failed / threshold) as usize - 1).min(LOCKOUT_STEPS_MINUTES.len() - 1);
+    TimeDelta::try_minutes(LOCKOUT_STEPS_MINUTES[step])
 }
 
 fn default_replay_grace() -> TimeDelta {
@@ -46,7 +63,18 @@ impl AuthPolicy {
             access_ttl,
             refresh_ttl,
             replay_grace: default_replay_grace(),
+            lockout_threshold: DEFAULT_LOCKOUT_THRESHOLD,
         })
+    }
+
+    /// Сколько неверных паролей подряд до временной блокировки. `0` — не блокировать.
+    pub fn with_lockout_threshold(mut self, threshold: u32) -> Self {
+        self.lockout_threshold = threshold;
+        self
+    }
+
+    pub fn lockout_threshold(&self) -> u32 {
+        self.lockout_threshold
     }
 
     /// Окно, в течение которого повтор уже обменянного refresh-токена — не кража,
@@ -84,6 +112,7 @@ impl Default for AuthPolicy {
             access_ttl: TimeDelta::try_minutes(15).expect("15 минут помещаются в TimeDelta"),
             refresh_ttl: TimeDelta::try_days(30).expect("30 дней помещаются в TimeDelta"),
             replay_grace: default_replay_grace(),
+            lockout_threshold: DEFAULT_LOCKOUT_THRESHOLD,
         }
     }
 }
@@ -227,6 +256,17 @@ impl AuthService {
     /// время ответа не выдавало, существует ли адрес. `AccountDisabled` отдаётся
     #[instrument(skip_all, fields(user_id = tracing::field::Empty), err(level = Level::WARN))]
     pub async fn login(&self, email: &str, password: &SecretString) -> Result<LoginResult> {
+        self.login_from(email, password, &ClientInfo::default())
+            .await
+    }
+
+    /// То же, что `login`, но запоминает устройство и IP в сессии.
+    pub async fn login_from(
+        &self,
+        email: &str,
+        password: &SecretString,
+        client: &ClientInfo,
+    ) -> Result<LoginResult> {
         let Ok(email) = Email::parse(email) else {
             self.hasher.verify_dummy(password).await;
             return Err(AuthError::InvalidCredentials);
@@ -237,7 +277,16 @@ impl AuthService {
         };
         Span::current().record("user_id", creds.user.id.0);
 
+        let now = self.clock.now();
+        // Заблокирован — ответ тот же, что на неверный пароль, и пароль не проверяем
+        // (верный тоже не пустит): по ответу нельзя понять ни блокировку, ни пароль.
+        if creds.user.is_locked(now) {
+            self.hasher.verify_dummy(password).await;
+            warn!("вход в заблокированный аккаунт");
+            return Err(AuthError::InvalidCredentials);
+        }
         if !self.hasher.verify(password, &creds.password_hash).await? {
+            self.on_failed_login(&creds.user, now).await?;
             return Err(AuthError::InvalidCredentials);
         }
         if !creds.user.is_active {
@@ -252,7 +301,12 @@ impl AuthService {
         // Неудачные входы в журнал не пишем: каждый такой запрос открывал бы транзакцию
         // на чужой ввод. От перебора защищает лимит запросов, следы есть в логах (WARN).
         let mut tx = self.uow.begin().await?;
-        let tokens = self.start_session(&mut *tx, creds.user.id).await?;
+        if creds.user.failed_logins > 0 || creds.user.locked_until.is_some() {
+            self.users
+                .clear_login_failures(&mut *tx, creds.user.id)
+                .await?;
+        }
+        let tokens = self.start_session(&mut *tx, creds.user.id, client).await?;
         let user_id = creds.user.id;
         let event = Self::user_event(Some(user_id), audit_actions::AUTH_LOGIN, user_id);
         self.audit.record(&mut *tx, &event).await?;
@@ -277,6 +331,17 @@ impl AuthService {
             err(level = Level::WARN)
         )]
     pub async fn refresh(&self, refresh_token: &SecretString) -> Result<TokenPair> {
+        self.refresh_from(refresh_token, &ClientInfo::default())
+            .await
+    }
+
+    /// То же, что `refresh`; устройство и время входа переходят в новую сессию,
+    /// IP обновляется на текущий.
+    pub async fn refresh_from(
+        &self,
+        refresh_token: &SecretString,
+        client: &ClientInfo,
+    ) -> Result<TokenPair> {
         let now = self.clock.now();
         let hash = self.refresh_tokens.hash(refresh_token);
         let session = self
@@ -336,6 +401,9 @@ impl AuthService {
             token_hash: issued.hash.clone(),
             created_at: now,
             expires_at: now + self.policy.refresh_ttl,
+            started_at: session.started_at,
+            user_agent: client.user_agent.clone().or(session.user_agent.clone()),
+            ip: client.ip.clone().or(session.ip.clone()),
         };
         let mut tx = self.uow.begin().await?;
         let next_session = match self.sessions.rotate(&mut *tx, session.id, &next, now).await {
@@ -383,6 +451,31 @@ impl AuthService {
             }
             tx.commit().await?;
         }
+        Ok(())
+    }
+
+    /// Мои активные сессии (устройства), свежие сверху.
+    pub async fn my_sessions(&self, ctx: &AuthContext) -> Result<Vec<Session>> {
+        self.sessions
+            .list_active(ctx.user.id, self.clock.now())
+            .await
+    }
+
+    /// Выйти на одном своём устройстве. Чужую сессию не найдёт (`NotFound`).
+    #[instrument(skip_all, fields(user_id = %ctx.user_id(), session = id.0), err(level = Level::WARN))]
+    pub async fn revoke_my_session(&self, ctx: &AuthContext, id: SessionId) -> Result<()> {
+        let mut tx = self.uow.begin().await?;
+        self.sessions
+            .revoke(&mut *tx, ctx.user.id, id, self.clock.now())
+            .await?;
+        let event = Self::user_event(
+            Some(ctx.user.id),
+            audit_actions::AUTH_SESSION_REVOKE,
+            ctx.user.id,
+        )
+        .detail("session_id", id.0.to_string());
+        self.audit.record(&mut *tx, &event).await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -507,6 +600,15 @@ impl AuthService {
     /// Email нового пользователя не подтверждён. В режиме `Block` сессия не
     /// создаётся (`tokens: None`) — сначала ссылка из письма.
     pub async fn register(&self, input: RegisterInput) -> Result<RegisterResult> {
+        self.register_from(input, &ClientInfo::default()).await
+    }
+
+    /// То же, что `register`, но запоминает устройство и IP в сессии.
+    pub async fn register_from(
+        &self,
+        input: RegisterInput,
+        client: &ClientInfo,
+    ) -> Result<RegisterResult> {
         let settings = self.settings.get().await?;
         if !settings.allow_self_registration {
             return Err(AuthError::Forbidden);
@@ -528,7 +630,7 @@ impl AuthService {
         user.email_verified = false;
         let tokens = match settings.email_verification {
             EmailVerificationMode::Block => None,
-            _ => Some(self.start_session(&mut *tx, user.id).await?),
+            _ => Some(self.start_session(&mut *tx, user.id, client).await?),
         };
         let event = Self::user_event(Some(user.id), audit_actions::USER_REGISTER, user.id)
             .detail("email", user.email.as_str());
@@ -537,7 +639,40 @@ impl AuthService {
         Ok(RegisterResult { user, tokens })
     }
 
-    async fn start_session(&self, tx: &mut dyn Tx, user_id: UserId) -> Result<TokenPair> {
+    /// Считает неверный пароль; на каждом `lockout_threshold`-м — блокировка с записью
+    /// в журнал (транзакцию открываем только тогда, а не на каждую неудачу).
+    async fn on_failed_login(&self, user: &User, now: DateTime<Utc>) -> Result<()> {
+        let threshold = self.policy.lockout_threshold();
+        if threshold == 0 {
+            return Ok(());
+        }
+        let failed = self.users.record_failed_login(user.id).await?;
+        let Some(duration) = lockout_duration(failed, threshold) else {
+            return Ok(());
+        };
+        let mut tx = self.uow.begin().await?;
+        self.users
+            .set_locked_until(&mut *tx, user.id, now + duration)
+            .await?;
+        let event = Self::user_event(None, audit_actions::USER_LOCK, user.id)
+            .detail("failed_logins", failed.to_string())
+            .detail("minutes", duration.num_minutes().to_string());
+        self.audit.record(&mut *tx, &event).await?;
+        tx.commit().await?;
+        warn!(
+            failed,
+            minutes = duration.num_minutes(),
+            "аккаунт временно заблокирован после неверных паролей"
+        );
+        Ok(())
+    }
+
+    async fn start_session(
+        &self,
+        tx: &mut dyn Tx,
+        user_id: UserId,
+        client: &ClientInfo,
+    ) -> Result<TokenPair> {
         let now = self.clock.now();
         let refresh = self.refresh_tokens.issue()?;
 
@@ -550,6 +685,9 @@ impl AuthService {
                     token_hash: refresh.hash.clone(),
                     created_at: now,
                     expires_at: now + self.policy.refresh_ttl(),
+                    started_at: now,
+                    user_agent: client.user_agent.clone(),
+                    ip: client.ip.clone(),
                 },
             )
             .await?;
@@ -1184,5 +1322,134 @@ mod register_tests {
         assert_eq!(events[0].action, audit_actions::USER_REGISTER);
         assert_eq!(events[0].actor, Some(res.user.id));
         assert_eq!(events[0].details["email"], "new@example.com");
+    }
+
+    #[cfg(test)]
+    mod lockout_tests {
+        use super::*;
+        use crate::testing::Harness;
+
+        const EMAIL: &str = "lock@example.com";
+
+        async fn try_login(h: &Harness, pw: &str) -> Result<LoginResult> {
+            h.auth
+                .login(EMAIL, &SecretString::from(pw.to_owned()))
+                .await
+        }
+
+        #[test]
+        fn duration_grows_and_caps() {
+            let m = |f| lockout_duration(f, 5).map(|d| d.num_minutes());
+            assert_eq!(m(4), None);
+            assert_eq!(m(5), Some(1));
+            assert_eq!(m(7), None);
+            assert_eq!(m(10), Some(5));
+            assert_eq!(m(15), Some(15));
+            assert_eq!(m(40), Some(15));
+            assert_eq!(lockout_duration(5, 0), None, "0 — блокировка выключена");
+        }
+
+        #[tokio::test]
+        async fn locks_after_threshold_then_unlocks_by_time() {
+            let h = Harness::new();
+            h.users.seed(EMAIL, "right-pw", true);
+
+            for _ in 0..5 {
+                assert!(matches!(
+                    try_login(&h, "wrong").await,
+                    Err(AuthError::InvalidCredentials)
+                ));
+            }
+            // заблокирован: даже верный пароль — тот же ответ
+            assert!(matches!(
+                try_login(&h, "right-pw").await,
+                Err(AuthError::InvalidCredentials)
+            ));
+            assert!(
+                h.audit
+                    .events()
+                    .iter()
+                    .any(|e| e.action == audit_actions::USER_LOCK)
+            );
+
+            h.clock.advance(TimeDelta::try_seconds(61).unwrap());
+            try_login(&h, "right-pw").await.unwrap();
+
+            // успешный вход обнулил счётчик: снова 4 неудачи — без блокировки
+            for _ in 0..4 {
+                let _ = try_login(&h, "wrong").await;
+            }
+            try_login(&h, "right-pw").await.unwrap();
+        }
+    }
+
+    #[cfg(test)]
+    mod my_sessions_tests {
+        use secrecy::ExposeSecret;
+
+        use super::*;
+        use crate::testing::Harness;
+
+        #[tokio::test]
+        async fn device_survives_rotation_and_can_be_revoked() {
+            let h = Harness::new();
+            h.users.seed("dev@example.com", "pw-long-enough", true);
+            let pw = SecretString::from("pw-long-enough");
+            let laptop = ClientInfo::new(Some("Firefox on Linux"), Some("10.0.0.1".into()));
+            let phone = ClientInfo::new(Some("Safari on iPhone"), Some("10.0.0.2".into()));
+
+            let first = h
+                .auth
+                .login_from("dev@example.com", &pw, &laptop)
+                .await
+                .unwrap();
+            h.clock.advance(TimeDelta::try_minutes(1).unwrap());
+            let second = h
+                .auth
+                .login_from("dev@example.com", &pw, &phone)
+                .await
+                .unwrap();
+
+            // обновление токенов на ноутбуке: новая строка, но то же устройство и время входа
+            h.clock.advance(TimeDelta::try_minutes(1).unwrap());
+            let moved = ClientInfo::new(None, Some("10.0.0.9".into()));
+            let rotated = h
+                .auth
+                .refresh_from(&first.tokens.refresh_token, &moved)
+                .await
+                .unwrap();
+
+            let ctx = h
+                .auth
+                .authenticate(second.tokens.access_token.expose_secret())
+                .await
+                .unwrap();
+            let list = h.auth.my_sessions(&ctx).await.unwrap();
+            assert_eq!(list.len(), 2, "одно устройство — одна сессия");
+            let laptop_s = list
+                .iter()
+                .find(|s| s.user_agent.as_deref() == Some("Firefox on Linux"))
+                .unwrap();
+            assert_eq!(laptop_s.ip.as_deref(), Some("10.0.0.9"), "IP — последний");
+            assert!(
+                laptop_s.started_at < laptop_s.created_at,
+                "время входа сохранилось"
+            );
+
+            // с телефона закрываем ноутбук
+            h.auth.revoke_my_session(&ctx, laptop_s.id).await.unwrap();
+            assert!(h.auth.refresh(&rotated.refresh_token).await.is_err());
+            assert_eq!(h.auth.my_sessions(&ctx).await.unwrap().len(), 1);
+        }
+
+        #[test]
+        fn user_agent_is_trimmed_and_capped() {
+            assert_eq!(ClientInfo::new(Some("  "), None).user_agent, None);
+            let long = "x".repeat(1000);
+            assert_eq!(
+                ClientInfo::new(Some(&long), None).user_agent.unwrap().len(),
+                300
+            );
+        }
     }
 }

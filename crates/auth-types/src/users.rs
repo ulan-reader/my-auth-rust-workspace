@@ -24,6 +24,10 @@ pub struct UserDto {
     /// Подтвердил ли email по ссылке из письма.
     #[serde(default)]
     pub email_verified: bool,
+    /// Вход временно запрещён до этого момента (перебор пароля). Может быть в прошлом —
+    /// тогда блокировка уже истекла.
+    #[serde(default)]
+    pub locked_until: Option<DateTime<Utc>>,
     pub roles: Vec<RoleAssignmentDto>,
 }
 
@@ -55,8 +59,54 @@ impl UserDto {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionDto {
     pub id: i64,
-    pub created_at: DateTime<Utc>,
+    /// Когда был вход на этом устройстве.
+    pub started_at: DateTime<Utc>,
+    /// Последний вход или обновление токенов (каждые ~15 минут, пока открыто).
+    pub last_active_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+    pub user_agent: Option<String>,
+    pub ip: Option<String>,
+    /// Сессия, из которой сделан запрос.
+    #[serde(default)]
+    pub current: bool,
+}
+
+impl SessionDto {
+    /// «Chrome · Windows» по User-Agent — грубо, только чтобы узнать своё устройство.
+    pub fn device(&self) -> String {
+        let Some(ua) = self.user_agent.as_deref() else {
+            return "Неизвестное устройство".into();
+        };
+        let browser = [
+            ("Edg/", "Edge"),
+            ("OPR/", "Opera"),
+            ("YaBrowser", "Яндекс Браузер"),
+            ("Firefox/", "Firefox"),
+            ("Chrome/", "Chrome"),
+            ("Safari/", "Safari"),
+            ("curl/", "curl"),
+            ("PostmanRuntime", "Postman"),
+        ]
+        .iter()
+        .find(|(needle, _)| ua.contains(needle))
+        .map(|(_, name)| *name);
+        let os = [
+            ("Windows", "Windows"),
+            ("Android", "Android"),
+            ("iPhone", "iPhone"),
+            ("iPad", "iPad"),
+            ("Mac OS X", "macOS"),
+            ("Linux", "Linux"),
+        ]
+        .iter()
+        .find(|(needle, _)| ua.contains(needle))
+        .map(|(_, name)| *name);
+        match (browser, os) {
+            (Some(b), Some(o)) => format!("{b} · {o}"),
+            (Some(x), None) | (None, Some(x)) => x.to_owned(),
+            (None, None) => ua.chars().take(60).collect(),
+        }
+    }
 }
 
 /// `POST /users`
@@ -100,6 +150,7 @@ mod tests {
             second_name: second.into(),
             is_active: true,
             email_verified: true,
+            locked_until: None,
             roles: Vec::new(),
         }
     }
@@ -110,5 +161,22 @@ mod tests {
         assert_eq!(user("Анна", "Ли").initials(), "АЛ");
         assert_eq!(user("", "").display_name(), "anna@example.com");
         assert_eq!(user("", "").initials(), "A");
+    }
+
+    #[test]
+    fn session_device_from_user_agent() {
+        let s = |ua: Option<&str>| SessionDto {
+            id: 1,
+            started_at: chrono::DateTime::UNIX_EPOCH,
+            last_active_at: chrono::DateTime::UNIX_EPOCH,
+            expires_at: chrono::DateTime::UNIX_EPOCH,
+            user_agent: ua.map(String::from),
+            ip: None,
+            current: false,
+        };
+        let chrome_win = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+        assert_eq!(s(Some(chrome_win)).device(), "Chrome · Windows");
+        assert_eq!(s(Some("curl/8.5.0")).device(), "curl");
+        assert_eq!(s(None).device(), "Неизвестное устройство");
     }
 }

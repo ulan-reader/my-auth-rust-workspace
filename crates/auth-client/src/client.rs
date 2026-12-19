@@ -6,7 +6,7 @@ use std::{
 
 use auth_types::{
     COOKIE_MODE_HEADER, ForgotPasswordRequest, LoginRequest, MyPermissionsResponse,
-    ResendVerificationRequest, ResetPasswordRequest, Secret, TokenPairDto, UserDto,
+    ResendVerificationRequest, ResetPasswordRequest, Secret, SessionDto, TokenPairDto, UserDto,
     VerifyEmailRequest,
 };
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
@@ -157,6 +157,16 @@ impl AuthClient {
     /// Текущий пользователь с его ролями.
     pub async fn me(&self) -> Result<UserDto, ClientError> {
         self.get("/auth/me").await
+    }
+
+    /// Мои устройства: активные сессии, текущая отмечена `current`.
+    pub async fn my_sessions(&self) -> Result<Vec<SessionDto>, ClientError> {
+        self.get("/auth/me/sessions").await
+    }
+
+    /// Выйти на одном своём устройстве.
+    pub async fn revoke_my_session(&self, id: i64) -> Result<(), ClientError> {
+        self.delete(&format!("/auth/me/sessions/{id}")).await
     }
 
     /// Права текущего пользователя: без `scope` — только глобальные,

@@ -10,21 +10,39 @@
 //! заставляет браузер сначала спросить разрешения (CORS preflight), поэтому
 //! чужой сайт не сможет дёрнуть `/auth/refresh` с cookie пользователя (CSRF).
 
+use auth_core::{domain::SessionId, ports::ClientInfo};
 use auth_types::{
     ChangePasswordRequest, ChangePasswordResponse, ForgotPasswordRequest, LoginRequest,
     MyPermissionsQuery, MyPermissionsResponse, RefreshRequest, RegisterRequest,
-    ResendVerificationRequest, ResetPasswordRequest, UserDto, VerifyEmailRequest,
+    ResendVerificationRequest, ResetPasswordRequest, SessionDto, UserDto, VerifyEmailRequest,
 };
 use axum::{
-    Json, Router,
-    extract::{Query, State},
+    Extension, Json, Router,
+    extract::{Path, Query, State},
     http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
 use secrecy::SecretString;
 
-use crate::{ApiState, dto::ToDto, error::ApiError, extract::AuthCtx};
+use crate::{
+    ApiState,
+    dto::{ToDto, session_dto},
+    error::ApiError,
+    extract::AuthCtx,
+    rate_limit::ClientIp,
+};
+
+/// Устройство и IP для сессии — только для списка «мои устройства».
+fn client_info(headers: &HeaderMap, ip: Option<Extension<ClientIp>>) -> ClientInfo {
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok());
+    let ip = ip
+        .and_then(|Extension(ClientIp(ip))| ip)
+        .map(|ip| ip.to_string());
+    ClientInfo::new(user_agent, ip)
+}
 
 /// Заголовок-согласие на режим cookie (значение `1`). Объявлен в `auth-types`,
 /// чтобы клиенты брали ту же строку.
@@ -85,16 +103,21 @@ fn tokens_response(
 async fn register(
     State(state): State<ApiState>,
     headers: HeaderMap,
+    ip: Option<Extension<ClientIp>>,
     Json(req): Json<RegisterRequest>,
 ) -> Result<Response, ApiError> {
+    let client = client_info(&headers, ip);
     let res = state
         .auth
-        .register(auth_core::service::RegisterInput {
-            email: req.email,
-            password: SecretString::from(req.password),
-            first_name: req.first_name,
-            second_name: req.second_name,
-        })
+        .register_from(
+            auth_core::service::RegisterInput {
+                email: req.email,
+                password: SecretString::from(req.password),
+                first_name: req.first_name,
+                second_name: req.second_name,
+            },
+            &client,
+        )
         .await?;
     // письмо уходит уже после коммита регистрации; его сбой регистрацию не ломает
     state.email_verification.after_register(&res.user).await?;
@@ -132,10 +155,15 @@ async fn resend_verification(
 async fn login(
     State(state): State<ApiState>,
     headers: HeaderMap,
+    ip: Option<Extension<ClientIp>>,
     Json(req): Json<LoginRequest>,
 ) -> Result<Response, ApiError> {
     let password = SecretString::from(req.password);
-    let res = state.auth.login(&req.email, &password).await?;
+    let client = client_info(&headers, ip);
+    let res = state
+        .auth
+        .login_from(&req.email, &password, &client)
+        .await?;
     tokens_response(res.tokens, &headers)
 }
 
@@ -148,13 +176,15 @@ fn refresh_token(headers: &HeaderMap, body: Option<Json<RefreshRequest>>) -> Opt
 async fn refresh(
     State(state): State<ApiState>,
     headers: HeaderMap,
+    ip: Option<Extension<ClientIp>>,
     body: Option<Json<RefreshRequest>>,
 ) -> Result<Response, ApiError> {
     // Неудачу cookie не стираем: при гонке вкладок соседняя уже получила новую
     // cookie, и стирание выкинуло бы её.
     let token =
         refresh_token(&headers, body).ok_or(ApiError(auth_core::AuthError::Unauthorized))?;
-    let tokens = state.auth.refresh(&token).await?;
+    let client = client_info(&headers, ip);
+    let tokens = state.auth.refresh_from(&token, &client).await?;
     tokens_response(tokens, &headers)
 }
 
@@ -172,6 +202,30 @@ async fn logout(
             .append(header::SET_COOKIE, refresh_cookie("", 0)?);
     }
     Ok(resp)
+}
+
+/// Мои устройства: активные сессии, текущая отмечена.
+async fn my_sessions(
+    State(state): State<ApiState>,
+    AuthCtx(ctx): AuthCtx,
+) -> Result<Json<Vec<SessionDto>>, ApiError> {
+    let current = ctx.session_id;
+    let list = state.auth.my_sessions(&ctx).await?;
+    Ok(Json(
+        list.into_iter()
+            .map(|s| session_dto(s, Some(current)))
+            .collect(),
+    ))
+}
+
+/// Выйти на одном своём устройстве.
+async fn revoke_my_session(
+    State(state): State<ApiState>,
+    AuthCtx(ctx): AuthCtx,
+    Path(id): Path<i64>,
+) -> Result<(), ApiError> {
+    state.auth.revoke_my_session(&ctx, SessionId(id)).await?;
+    Ok(())
 }
 
 async fn logout_all(State(state): State<ApiState>, AuthCtx(ctx): AuthCtx) -> Result<(), ApiError> {
@@ -260,7 +314,12 @@ pub fn router(governor: std::sync::Arc<crate::rate_limit::Governor>) -> Router<A
         .route("/logout", post(logout))
         .route("/logout-all", post(logout_all))
         .route("/me", get(me))
-        .route("/me/permissions", get(my_permissions));
+        .route("/me/permissions", get(my_permissions))
+        .route("/me/sessions", get(my_sessions))
+        .route(
+            "/me/sessions/{id}",
+            axum::routing::delete(revoke_my_session),
+        );
 
     limited.merge(rest)
 }

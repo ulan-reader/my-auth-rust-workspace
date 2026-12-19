@@ -1,19 +1,24 @@
 use auth_core::{
-    domain::UserId,
+    domain::{SessionId, UserId},
     service::{CreateUser, UpdateUser},
 };
 use auth_types::{
-    CreateUserRequest, PageDto, PageQuery, SetActiveRequest, SetPasswordRequest, UpdateUserRequest,
-    UserDto,
+    CreateUserRequest, PageDto, PageQuery, SessionDto, SetActiveRequest, SetPasswordRequest,
+    UpdateUserRequest, UserDto,
 };
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
-    routing::{get, patch, post},
+    routing::{delete as delete_route, get, patch, post},
 };
 use secrecy::SecretString;
 
-use crate::{ApiState, dto::ToDto, error::ApiError, extract::AuthCtx};
+use crate::{
+    ApiState,
+    dto::{ToDto, session_dto},
+    error::ApiError,
+    extract::AuthCtx,
+};
 
 async fn list(
     State(state): State<ApiState>,
@@ -96,6 +101,41 @@ async fn set_active(
     Ok(())
 }
 
+async fn sessions(
+    State(state): State<ApiState>,
+    AuthCtx(ctx): AuthCtx,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<SessionDto>>, ApiError> {
+    let current = ctx.session_id;
+    let list = state.users.sessions(&ctx, UserId(id)).await?;
+    Ok(Json(
+        list.into_iter()
+            .map(|s| session_dto(s, Some(current)))
+            .collect(),
+    ))
+}
+
+async fn revoke_session(
+    State(state): State<ApiState>,
+    AuthCtx(ctx): AuthCtx,
+    Path((id, session_id)): Path<(i64, i64)>,
+) -> Result<(), ApiError> {
+    state
+        .users
+        .revoke_session(&ctx, UserId(id), SessionId(session_id))
+        .await?;
+    Ok(())
+}
+
+async fn unlock(
+    State(state): State<ApiState>,
+    AuthCtx(ctx): AuthCtx,
+    Path(id): Path<i64>,
+) -> Result<(), ApiError> {
+    state.users.unlock(&ctx, UserId(id)).await?;
+    Ok(())
+}
+
 async fn delete(
     State(state): State<ApiState>,
     AuthCtx(ctx): AuthCtx,
@@ -111,4 +151,7 @@ pub fn router() -> Router<ApiState> {
         .route("/{id}", get(get_one).put(update).delete(delete))
         .route("/{id}/password", post(set_password))
         .route("/{id}/active", patch(set_active))
+        .route("/{id}/unlock", post(unlock))
+        .route("/{id}/sessions", get(sessions))
+        .route("/{id}/sessions/{session_id}", delete_route(revoke_session))
 }

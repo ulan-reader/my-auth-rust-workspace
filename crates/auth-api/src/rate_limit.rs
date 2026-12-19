@@ -43,12 +43,23 @@ impl Default for RateLimitConfig {
     }
 }
 
+/// IP клиента, вычисленный так же, как для лимита запросов (с учётом доверенных
+/// прокси). Кладётся в extensions запроса — для «моих устройств».
+#[derive(Debug, Clone, Copy)]
+pub struct ClientIp(pub Option<IpAddr>);
+
 #[derive(Debug, Clone)]
 pub struct ClientIpKeyExtractor {
     trusted_proxies: Arc<[IpAddr]>,
 }
 
 impl ClientIpKeyExtractor {
+    pub fn new(trusted_proxies: &[IpAddr]) -> Self {
+        Self {
+            trusted_proxies: trusted_proxies.into(),
+        }
+    }
+
     fn is_trusted(&self, ip: &IpAddr) -> bool {
         self.trusted_proxies.contains(ip)
     }
