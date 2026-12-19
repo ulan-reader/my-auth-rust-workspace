@@ -8,14 +8,24 @@ use super::{
     service::use_users,
     types::{CreateUser, UpdateUser, UserDto},
 };
-use crate::components::{alert::ErrorAlert, dialog::Dialog};
+use crate::{
+    auth::{perm, use_permissions},
+    components::{alert::ErrorAlert, dialog::Dialog},
+    // готовый выбор ролей из раздела ролей
+    features::roles::picker::{use_role_picker, RolePickerField},
+};
 
 /// Сервер принимает пароль от 8 до 128 символов; проверяем заранее,
 /// чтобы не гонять заведомо плохой запрос. Окончательно решает всё равно сервер.
 const MIN_PASSWORD: usize = 8;
 
-/// Создание (`user = None`) или редактирование (`user = Some`).
-/// Поле пароля — только при создании: для смены есть отдельное окно.
+/// Пользователь целиком в одном окне: данные, пароль (при создании) и роли.
+/// `user = None` — создание, `Some` — правка. Для смены пароля есть отдельное окно.
+///
+/// Сервер хранит пользователя и его роли раздельно, поэтому «Сохранить» — несколько
+/// запросов: сам пользователь, затем назначение/снятие ролей. Если пользователь
+/// создался, а какая-то роль нет, окно переходит в режим правки уже созданного
+/// пользователя и показывает, что не получилось, — повторное «Сохранить» дотянет роли.
 #[component]
 pub fn UserFormDialog(
     user: Option<UserDto>,
@@ -23,8 +33,19 @@ pub fn UserFormDialog(
     on_saved: Callback<()>,
 ) -> impl IntoView {
     let users = use_users();
-    let editing_id = user.as_ref().map(|u| u.id);
-    let is_create = editing_id.is_none();
+    let can = use_permissions();
+    // роли в форме — только у кого есть право их раздавать
+    let with_roles = move || can.has(perm::ROLES_ASSIGN);
+    let picker = use_role_picker(user.as_ref().map_or(&[][..], |u| &u.roles));
+    let title = if user.is_none() {
+        "Новый пользователь"
+    } else {
+        "Редактирование пользователя"
+    };
+
+    // id сигналом: после создания окно «превращается» в правку этого пользователя
+    let editing_id = RwSignal::new(user.as_ref().map(|u| u.id));
+    let is_create = move || editing_id.get().is_none();
 
     let email = RwSignal::new(user.as_ref().map(|u| u.email.clone()).unwrap_or_default());
     let first_name = RwSignal::new(
@@ -46,7 +67,7 @@ pub fn UserFormDialog(
         if pending.get() {
             return;
         }
-        if is_create && password.get().chars().count() < MIN_PASSWORD {
+        if is_create() && password.get().chars().count() < MIN_PASSWORD {
             error.set(Some(format!("Пароль — минимум {MIN_PASSWORD} символов")));
             return;
         }
@@ -57,9 +78,12 @@ pub fn UserFormDialog(
         let first_v = first_name.get().trim().to_owned();
         let second_v = second_name.get().trim().to_owned();
         let password_v = password.get();
+        let id_before = editing_id.get();
+        let apply_roles = with_roles();
 
         spawn_local(async move {
-            let result = match editing_id {
+            // 1) сам пользователь
+            let result = match id_before {
                 None => {
                     let input = CreateUser {
                         email: email_v,
@@ -67,7 +91,7 @@ pub fn UserFormDialog(
                         first_name: first_v,
                         second_name: second_v,
                     };
-                    users.create(&input).await.map(|_| ())
+                    users.create(&input).await.map(|u| u.id)
                 }
                 Some(id) => {
                     let input = UpdateUser {
@@ -75,25 +99,38 @@ pub fn UserFormDialog(
                         first_name: first_v,
                         second_name: second_v,
                     };
-                    users.update(id, &input).await.map(|_| ())
+                    users.update(id, &input).await.map(|_| id)
                 }
             };
+            let user_id = match result {
+                Ok(id) => id,
+                Err(e) => {
+                    pending.set(false);
+                    error.set(Some(e.to_string()));
+                    return;
+                }
+            };
+            editing_id.set(Some(user_id));
+
+            // 2) роли: назначить отмеченные, снять снятые
+            let roles_result = if apply_roles {
+                picker.apply(user_id).await
+            } else {
+                Ok(())
+            };
             pending.set(false);
-            match result {
+            match roles_result {
                 Ok(()) => on_saved.run(()),
-                Err(e) => error.set(Some(e.to_string())),
+                Err(e) if id_before.is_none() => error.set(Some(format!(
+                    "Пользователь создан, но не все роли назначены — {e}. Исправьте и нажмите «Сохранить»."
+                ))),
+                Err(e) => error.set(Some(format!("Не все роли сохранены — {e}"))),
             }
         });
     };
 
-    let title = if is_create {
-        "Новый пользователь"
-    } else {
-        "Редактирование"
-    };
-
     view! {
-        <Dialog title=title on_close=on_close>
+        <Dialog title=title on_close=on_close wide=true>
             <form class="form" on:submit=on_submit>
                 <label class="field">
                     "Email"
@@ -125,7 +162,7 @@ pub fn UserFormDialog(
                         />
                     </label>
                 </div>
-                <Show when=move || is_create>
+                <Show when=is_create>
                     <label class="field">
                         "Пароль"
                         <input
@@ -139,6 +176,10 @@ pub fn UserFormDialog(
                     </label>
                 </Show>
 
+                <Show when=with_roles>
+                    <RolePickerField picker=picker />
+                </Show>
+
                 <ErrorAlert message=error />
 
                 <div class="form__actions">
@@ -146,7 +187,7 @@ pub fn UserFormDialog(
                         "Отмена"
                     </button>
                     <button type="submit" class="btn btn--primary" disabled=move || pending.get()>
-                        {move || match (pending.get(), is_create) {
+                        {move || match (pending.get(), is_create()) {
                             (true, _) => "Сохраняем...",
                             (false, true) => "Создать",
                             (false, false) => "Сохранить",

@@ -2,6 +2,7 @@ use leptos::{ev, prelude::*};
 
 /// Модальное окно: затемнённый фон + карточка с заголовком и крестиком.
 /// Закрывается крестиком, кликом по фону и клавишей Esc.
+/// `wide=true` — широкое окно для больших форм (роль с правами, пользователь с ролями).
 ///
 /// ```ignore
 /// <Dialog title="Новый пользователь" on_close=move |_| open.set(false)>
@@ -12,6 +13,7 @@ use leptos::{ev, prelude::*};
 pub fn Dialog(
     title: &'static str,
     #[prop(into)] on_close: Callback<()>,
+    #[prop(optional)] wide: bool,
     children: Children,
 ) -> impl IntoView {
     // Esc закрывает окно. Слушатель снимаем, когда окно исчезает.
@@ -33,7 +35,12 @@ pub fn Dialog(
                 }
             }
         >
-            <div class="dialog" role="dialog" aria-modal="true" aria-label=title>
+            <div
+                class=if wide { "dialog dialog--wide" } else { "dialog" }
+                role="dialog"
+                aria-modal="true"
+                aria-label=title
+            >
                 <div class="dialog__header">
                     <h2>{title}</h2>
                     <button

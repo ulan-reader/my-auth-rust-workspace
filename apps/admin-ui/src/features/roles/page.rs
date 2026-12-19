@@ -1,4 +1,4 @@
-//! Страница «Роли»: поиск, таблица, пагинация; создание, правка, права и удаление.
+//! Страница «Роли»: поиск, таблица, пагинация; создание и правка (вместе с правами), удаление.
 //! Устроена так же, как страница пользователей: сигналы `page`, `search`,
 //! `reload` и один Effect, который перезагружает список при их изменении.
 
@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use super::{
-    dialogs::{DeleteRoleDialog, PermissionsDialog, RoleFormDialog},
+    dialogs::{DeleteRoleDialog, RoleFormDialog},
     service::use_roles,
     types::{RoleDto, RoleScope},
 };
@@ -22,7 +22,6 @@ enum Modal {
     None,
     Create,
     Edit(RoleDto),
-    Permissions(RoleDto),
     Delete(RoleDto),
 }
 
@@ -181,10 +180,6 @@ pub fn RolesPage() -> impl IntoView {
                     view! { <RoleFormDialog role=Some(role) on_close=close on_saved=saved /> }
                         .into_any()
                 }
-                Modal::Permissions(role) => {
-                    view! { <PermissionsDialog role=role on_close=close on_saved=saved /> }
-                        .into_any()
-                }
                 Modal::Delete(role) => {
                     view! { <DeleteRoleDialog role=role on_close=close on_saved=saved /> }
                         .into_any()
@@ -194,23 +189,19 @@ pub fn RolesPage() -> impl IntoView {
     }
 }
 
-/// Одна строка таблицы. У системной роли admin кнопки прав и удаления выключены:
-/// сервер всё равно откажет, а так сразу видно почему (подсказка при наведении).
+/// Одна строка таблицы. Права роли правятся в том же окне «Изменить».
+/// У системной роли admin кнопка удаления выключена: сервер всё равно откажет,
+/// а так сразу видно почему (подсказка при наведении).
 #[component]
 fn RoleRow(role: RoleDto, modal: RwSignal<Modal>) -> impl IntoView {
     let can = use_permissions();
     let no_manage = move || !can.has(perm::ROLES_MANAGE);
     let is_system = role.is_system();
-    let (r_edit, r_perm, r_del) = (role.clone(), role.clone(), role.clone());
+    let (r_edit, r_del) = (role.clone(), role.clone());
 
     let scope_class = match role.scope {
         RoleScope::Global => "badge",
         RoleScope::Scoped => "badge badge--info",
-    };
-    let perm_title = if is_system {
-        "У admin всегда все права"
-    } else {
-        "Права роли"
     };
     let delete_title = if is_system {
         "Системную роль нельзя удалить"
@@ -237,22 +228,12 @@ fn RoleRow(role: RoleDto, modal: RwSignal<Modal>) -> impl IntoView {
             <td class="table__actions">
                 <button
                     class="btn btn--ghost btn--icon"
-                    title="Изменить"
+                    title="Изменить роль и её права"
                     aria-label="Изменить"
                     hidden=no_manage
                     on:click=move |_| modal.set(Modal::Edit(r_edit.clone()))
                 >
                     <i class="ti ti-edit" aria-hidden="true"></i>
-                </button>
-                <button
-                    class="btn btn--ghost btn--icon"
-                    title=perm_title
-                    aria-label=perm_title
-                    hidden=no_manage
-                    disabled=is_system
-                    on:click=move |_| modal.set(Modal::Permissions(r_perm.clone()))
-                >
-                    <i class="ti ti-key" aria-hidden="true"></i>
                 </button>
                 <button
                     class="btn btn--ghost btn--icon btn--danger-icon"

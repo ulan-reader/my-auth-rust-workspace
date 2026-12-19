@@ -16,8 +16,6 @@ use crate::{
     api::Page,
     auth::{perm, use_permissions},
     components::{alert::ErrorAlert, pagination::Pagination},
-    // окно назначения ролей — готовый компонент раздела ролей
-    features::roles::assign::AssignRolesDialog,
 };
 
 /// Какое окно сейчас открыто. Одновременно — не больше одного.
@@ -27,7 +25,6 @@ enum Modal {
     Create,
     Edit(UserDto),
     Password(UserDto),
-    Roles(UserDto),
     Delete(UserDto),
 }
 
@@ -218,10 +215,6 @@ pub fn UsersPage() -> impl IntoView {
                     view! { <PasswordDialog user=user on_close=close on_saved=saved /> }
                         .into_any()
                 }
-                Modal::Roles(user) => {
-                    // закрытие = «сохранено»: роли могли поменяться, перезагружаем список
-                    view! { <AssignRolesDialog user=user on_close=saved /> }.into_any()
-                }
                 Modal::Delete(user) => {
                     view! { <DeleteDialog user=user on_close=close on_saved=saved /> }
                         .into_any()
@@ -241,15 +234,8 @@ fn UserRow(
     // Кнопки без нужного права скрыты (атрибут hidden реагирует на загрузку прав).
     let can = use_permissions();
     let no_manage = move || !can.has(perm::USERS_MANAGE);
-    let no_assign = move || !can.has(perm::ROLES_ASSIGN);
     // Каждой кнопке — своя копия пользователя: замыкание забирает её через move.
-    let (u_edit, u_pw, u_roles, u_toggle, u_del) = (
-        user.clone(),
-        user.clone(),
-        user.clone(),
-        user.clone(),
-        user.clone(),
-    );
+    let (u_edit, u_pw, u_toggle, u_del) = (user.clone(), user.clone(), user.clone(), user.clone());
     let (status_class, status_text) = if user.is_active {
         ("status status--active", "Активен")
     } else {
@@ -284,7 +270,7 @@ fn UserRow(
             <td class="table__actions">
                 <button
                     class="btn btn--ghost btn--icon"
-                    title="Изменить"
+                    title="Изменить данные и роли"
                     aria-label="Изменить"
                     hidden=no_manage
                     on:click=move |_| modal.set(Modal::Edit(u_edit.clone()))
@@ -299,15 +285,6 @@ fn UserRow(
                     on:click=move |_| modal.set(Modal::Password(u_pw.clone()))
                 >
                     <i class="ti ti-key" aria-hidden="true"></i>
-                </button>
-                <button
-                    class="btn btn--ghost btn--icon"
-                    title="Роли"
-                    aria-label="Роли"
-                    hidden=no_assign
-                    on:click=move |_| modal.set(Modal::Roles(u_roles.clone()))
-                >
-                    <i class="ti ti-id-badge-2" aria-hidden="true"></i>
                 </button>
                 <button
                     class="btn btn--ghost btn--icon"

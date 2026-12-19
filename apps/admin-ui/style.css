@@ -920,6 +920,54 @@ legend {
   word-break: break-word;
 }
 
+/* ---------- широкие окна и выбор ролей ---------- */
+
+.dialog--wide {
+  max-width: 760px;
+}
+
+/* в широком окне права и роли — в две колонки */
+.dialog--wide .perm-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  align-items: start;
+  max-height: 55vh;
+}
+
+.dialog--wide .perm-group {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+
+.dialog--wide .perm-group legend {
+  grid-column: 1 / -1;
+}
+
+.field__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.select--sm {
+  height: 30px;
+  min-width: 160px;
+  font-size: 13px;
+}
+
+/* роль «в области»: подпись слева, поле областей справа */
+.check--scoped {
+  flex-direction: column;
+  gap: 8px;
+  cursor: default;
+}
+
+.check--scoped input {
+  height: 32px;
+}
+
 /* ---------- узкий экран: меню сверху ---------- */
 
 @media (max-width: 760px) {
