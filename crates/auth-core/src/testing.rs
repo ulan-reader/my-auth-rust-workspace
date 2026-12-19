@@ -14,7 +14,7 @@ use crate::{
     AuthError, Result,
     domain::*,
     ports::*,
-    service::{AccessService, AuthPolicy, AuthService},
+    service::{AccessService, AuthPolicy, AuthService, Ports},
 };
 
 // ---------- транзакции ----------
@@ -534,6 +534,8 @@ pub struct Harness {
     pub access: AccessService,
     pub uow: Arc<MemUnitOfWork>,
     pub audit: Arc<MemAudit>,
+    pub mailer: Arc<FakeMailer>,
+    pub email_tokens: Arc<MemEmailTokens>,
 }
 
 impl Harness {
@@ -571,7 +573,124 @@ impl Harness {
             access,
             uow,
             audit,
+            mailer: Arc::new(FakeMailer::default()),
+            email_tokens: Arc::new(MemEmailTokens::default()),
         }
+    }
+}
+
+impl Default for Harness {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Harness {
+    /// Порты для сборки всего приложения (например, `ApiState::from_ports` в
+    /// HTTP-тестах). Пользователи, сессии, права, часы и журнал — общие с
+    /// `Harness`: что засеяно через него, видно и через `Ports`.
+    pub fn ports(&self) -> Ports {
+        Ports {
+            users: self.users.clone(),
+            roles: Arc::new(MemRoles::default()),
+            assignments: Arc::new(MemAssignments::default()),
+            permissions: self.permissions.clone(),
+            sessions: self.sessions.clone(),
+            hasher: self.hasher.clone(),
+            access_tokens: Arc::new(FakeCodec),
+            refresh_tokens: Arc::new(FakeRefresh::default()),
+            clock: self.clock.clone(),
+            settings: MemSettings::new(false),
+            setup: Arc::new(MemSetup),
+            uow: self.uow.clone(),
+            audit: self.audit.clone(),
+            mailer: self.mailer.clone(),
+            email_tokens: self.email_tokens.clone(),
+        }
+    }
+}
+
+// ---------- почта и одноразовые ссылки ----------
+
+/// Письма не уходят, а копятся — тест читает их через `sent()`.
+#[derive(Default)]
+pub struct FakeMailer {
+    sent: Mutex<Vec<OutgoingMail>>,
+}
+
+impl FakeMailer {
+    pub fn sent(&self) -> Vec<OutgoingMail> {
+        self.sent.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl Mailer for FakeMailer {
+    async fn send(&self, mail: &OutgoingMail) -> Result<()> {
+        self.sent.lock().unwrap().push(mail.clone());
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub struct MemEmailTokens {
+    /// (токен, когда использован)
+    rows: Mutex<Vec<(NewEmailToken, Option<DateTime<Utc>>)>>,
+}
+
+#[async_trait]
+impl EmailTokenRepository for MemEmailTokens {
+    async fn create(&self, _tx: &mut dyn Tx, new: &NewEmailToken) -> Result<()> {
+        self.rows.lock().unwrap().push((new.clone(), None));
+        Ok(())
+    }
+
+    async fn invalidate_for_user(
+        &self,
+        _tx: &mut dyn Tx,
+        user: UserId,
+        purpose: EmailTokenPurpose,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        for (t, used) in self.rows.lock().unwrap().iter_mut() {
+            if t.user_id == user && t.purpose == purpose && used.is_none() {
+                *used = Some(now);
+            }
+        }
+        Ok(())
+    }
+
+    async fn consume(
+        &self,
+        _tx: &mut dyn Tx,
+        hash: &TokenHash,
+        purpose: EmailTokenPurpose,
+        now: DateTime<Utc>,
+    ) -> Result<Option<UserId>> {
+        let mut rows = self.rows.lock().unwrap();
+        let found = rows.iter_mut().find(|(t, used)| {
+            t.token_hash == *hash && t.purpose == purpose && used.is_none() && t.expires_at > now
+        });
+        Ok(found.map(|(t, used)| {
+            *used = Some(now);
+            t.user_id
+        }))
+    }
+}
+
+// ---------- первоначальная настройка ----------
+
+/// Настройка уже выполнена: `/setup` для HTTP-тестов «закрыт».
+pub struct MemSetup;
+
+#[async_trait]
+impl SetupRepository for MemSetup {
+    async fn is_completed(&self) -> Result<bool> {
+        Ok(true)
+    }
+
+    async fn create_first_admin(&self, _new: &NewUser, _now: DateTime<Utc>) -> Result<User> {
+        Err(AuthError::NotFound)
     }
 }
 

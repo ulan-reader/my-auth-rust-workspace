@@ -17,6 +17,7 @@ workspace = true
 auth-core.workspace = true
 auth-postgres.workspace = true
 auth-api.workspace = true
+auth-mail.workspace = true
 auth-crypto.workspace = true
 auth-telemetry.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "net", "sync", "time"] }

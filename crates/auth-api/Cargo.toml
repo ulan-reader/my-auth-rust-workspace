@@ -29,3 +29,9 @@ tower_governor = "0.8"
 governor = "0.10"
 tracing-opentelemetry.workspace = true
 tokio = { workspace = true, features = ["rt", "time"] }
+
+[dev-dependencies]
+auth-core = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
+tower = { workspace = true, features = ["util"] }
+serde_json.workspace = true

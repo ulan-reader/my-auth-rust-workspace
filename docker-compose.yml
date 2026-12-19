@@ -9,6 +9,7 @@ x-auth-env: &auth-env
   # перекрывают значения из .env: внутри сети compose другие хосты
   AUTH__POSTGRES__URL: postgres://postgres:postgres@postgres:5432/auth
   AUTH__TELEMETRY__OTLP_ENDPOINT: http://jaeger:4318
+  AUTH__MAIL__SMTP_URL: smtp://mailpit:1025
   AUTH__SERVER__BIND: 0.0.0.0:8080
 
 services:
@@ -44,6 +45,16 @@ services:
       - "4317:4317"   # OTLP gRPC (не используем, но пусть будет)
       - "4318:4318"   # OTLP HTTP — сюда шлёт auth-telemetry
 
+    restart: unless-stopped
+
+  # Ловушка для писем (сброс пароля, подтверждение email): ничего не доставляет,
+  # всё показывает в веб-интерфейсе http://localhost:8025. Только для разработки.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: mailpit
+    ports:
+      - "8025:8025" # веб-интерфейс
+      - "1025:1025" # SMTP
     restart: unless-stopped
 
   auth-dev:

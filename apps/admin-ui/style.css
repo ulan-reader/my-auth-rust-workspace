@@ -245,6 +245,45 @@ textarea:focus {
   color: var(--danger);
 }
 
+.alert--success {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+/* блок пользователя внизу меню — ссылка на «Мой профиль» */
+.sidebar__profile {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: -4px;
+  padding: 4px;
+  border-radius: var(--radius);
+  color: inherit;
+  text-decoration: none;
+}
+
+.sidebar__profile:hover {
+  background: var(--hover);
+}
+
+.card > h2 {
+  margin-bottom: 12px;
+}
+
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.profile-head .avatar {
+  width: 48px;
+  height: 48px;
+  font-size: 16px;
+}
+
 /* ---------- каркас: боковое меню + контент ---------- */
 
 .app {

@@ -6,8 +6,10 @@ pub mod error;
 pub mod ports;
 pub mod service;
 
-#[cfg(test)]
-mod testing;
+/// In-memory фейки портов. Свои тесты ядра + HTTP-тесты `auth-api`
+/// (через фичу `testing`). В обычной сборке их нет.
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 pub use error::AuthError;
 

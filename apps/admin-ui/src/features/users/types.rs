@@ -2,6 +2,6 @@
 //! (те же структуры, что отдаёт и принимает сервер).
 
 pub use auth_types::{
-    CreateUserRequest, RoleAssignmentDto, SetActiveRequest, SetPasswordRequest,
-    UpdateUserRequest, UserDto,
+    CreateUserRequest, RoleAssignmentDto, SetActiveRequest, SetPasswordRequest, UpdateUserRequest,
+    UserDto,
 };

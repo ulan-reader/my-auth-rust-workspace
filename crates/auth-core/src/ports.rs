@@ -494,6 +494,74 @@ pub trait SetupRepository: Send + Sync {
     async fn create_first_admin(&self, new: &NewUser, now: DateTime<Utc>) -> Result<User>;
 }
 
+// ===================== ПОРТЫ: ПОЧТА И ОДНОРАЗОВЫЕ ССЫЛКИ =====================
+
+/// Письмо: обычный текст. Ссылку в него кладёт сервис, а не адаптер.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingMail {
+    pub to: Email,
+    pub subject: String,
+    pub text: String,
+}
+
+/// Отправка почты. Адаптеры: SMTP (`auth-mail`), в тестах — заглушка.
+#[async_trait]
+pub trait Mailer: Send + Sync {
+    async fn send(&self, mail: &OutgoingMail) -> Result<()>;
+}
+
+/// Для чего выдана одноразовая ссылка из письма.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EmailTokenPurpose {
+    PasswordReset,
+    EmailVerification,
+}
+
+impl EmailTokenPurpose {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PasswordReset => "password_reset",
+            Self::EmailVerification => "email_verification",
+        }
+    }
+}
+
+/// Новый одноразовый токен. Хранится только хеш — утечка таблицы не даёт
+/// готовых ссылок (как и у refresh-токенов).
+#[derive(Debug, Clone)]
+pub struct NewEmailToken {
+    pub user_id: UserId,
+    pub purpose: EmailTokenPurpose,
+    pub token_hash: TokenHash,
+    pub created_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[async_trait]
+pub trait EmailTokenRepository: Send + Sync {
+    async fn create(&self, tx: &mut dyn Tx, new: &NewEmailToken) -> Result<()>;
+
+    /// Гасит все ещё не использованные токены этого назначения у пользователя —
+    /// действует только последняя ссылка.
+    async fn invalidate_for_user(
+        &self,
+        tx: &mut dyn Tx,
+        user: UserId,
+        purpose: EmailTokenPurpose,
+        now: DateTime<Utc>,
+    ) -> Result<()>;
+
+    /// Атомарно находит и помечает использованным. `None` — токена нет,
+    /// он просрочен или уже использован (повторный клик по ссылке).
+    async fn consume(
+        &self,
+        tx: &mut dyn Tx,
+        hash: &TokenHash,
+        purpose: EmailTokenPurpose,
+        now: DateTime<Utc>,
+    ) -> Result<Option<UserId>>;
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;

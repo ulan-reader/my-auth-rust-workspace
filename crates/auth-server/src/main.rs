@@ -10,13 +10,15 @@ use anyhow::{Context, bail};
 use auth_api::ApiState;
 use auth_core::{
     AuthError,
-    ports::{SessionRepository, UnitOfWork},
-    service::Ports,
+    ports::{Mailer, SessionRepository, UnitOfWork},
+    service::{EmailLinks, Ports},
 };
 use auth_crypto::{Argon2PasswordHasher, Jwks, JwtCodec, Sha256RefreshTokenProvider};
+use auth_mail::{DisabledMailer, SmtpMailer};
 use auth_postgres::{
-    PgAssignmentRepository, PgAuditRepository, PgPermissionRepository, PgPool, PgRoleRepository,
-    PgSessionRepository, PgSettingsRepository, PgSetupRepository, PgUnitOfWork, PgUserRepository,
+    PgAssignmentRepository, PgAuditRepository, PgEmailTokenRepository, PgPermissionRepository,
+    PgPool, PgRoleRepository, PgSessionRepository, PgSettingsRepository, PgSetupRepository,
+    PgUnitOfWork, PgUserRepository,
 };
 use axum::{Json, Router, http::StatusCode, routing::get};
 use chrono::{TimeDelta, Utc};
@@ -84,6 +86,21 @@ async fn main() -> anyhow::Result<()> {
     );
     let sessions = Arc::new(PgSessionRepository::new(pool.clone()));
 
+    // Почта: есть секция [mail] — SMTP и ссылки из писем, нет — сброс пароля выключен.
+    let (mailer, email_links): (Arc<dyn Mailer>, Option<EmailLinks>) = match &cfg.mail {
+        Some(mail) => (
+            Arc::new(SmtpMailer::new(mail).context("почта (секция [mail])")?),
+            Some(
+                EmailLinks::new(&mail.links.reset_password, &mail.links.verify_email)
+                    .context("mail.links")?,
+            ),
+        ),
+        None => {
+            info!("секция [mail] не задана — сброс пароля по email выключен");
+            (Arc::new(DisabledMailer), None)
+        }
+    };
+
     let ports = Ports {
         users: Arc::new(users_repo),
         roles: Arc::new(roles_repo),
@@ -98,6 +115,8 @@ async fn main() -> anyhow::Result<()> {
         setup: Arc::new(PgSetupRepository::new(pool.clone())),
         uow: Arc::new(PgUnitOfWork::new(pool.clone())),
         audit: Arc::new(PgAuditRepository::new(pool.clone())),
+        mailer,
+        email_tokens: Arc::new(PgEmailTokenRepository::new()),
     };
 
     let policy = cfg.auth.build().context("auth policy")?;
@@ -106,7 +125,7 @@ async fn main() -> anyhow::Result<()> {
     {
         bail!("setup.token: минимум 32 символа");
     }
-    let state = ApiState::from_ports(&ports, policy, cfg.setup.token.clone());
+    let state = ApiState::from_ports(&ports, policy, cfg.setup.token.clone(), email_links);
     let app = auth_api::router(state, &cfg.api)
         .context("конфиг api")?
         .merge(jwks_router(jwt_codec))

@@ -80,7 +80,10 @@ mod tests {
 
     #[test]
     fn scope_is_lowercase_string_in_json() {
-        assert_eq!(serde_json::to_string(&RoleScope::Scoped).unwrap(), "\"scoped\"");
+        assert_eq!(
+            serde_json::to_string(&RoleScope::Scoped).unwrap(),
+            "\"scoped\""
+        );
         assert_eq!(
             serde_json::from_str::<RoleScope>("\"global\"").unwrap(),
             RoleScope::Global

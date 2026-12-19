@@ -22,6 +22,14 @@ impl AuthService {
         self.api.client().logout().await;
     }
 
+    pub async fn forgot_password(&self, email: &str) -> Result<(), ApiError> {
+        self.api.client().forgot_password(email).await
+    }
+
+    pub async fn reset_password(&self, token: &str, new_password: &str) -> Result<(), ApiError> {
+        self.api.client().reset_password(token, new_password).await
+    }
+
     /// Текущий пользователь.
     pub async fn me(&self) -> Result<UserDto, ApiError> {
         self.api.client().me().await

@@ -83,6 +83,7 @@ pub fn LoginPage() -> impl IntoView {
                 >
                     {move || if pending.get() { "Входим..." } else { "Войти" }}
                 </button>
+                <a href="/forgot-password" class="hint">"Забыли пароль?"</a>
             </form>
         </div>
     }

@@ -6,14 +6,18 @@ use leptos_router::{
 
 use crate::{
     api,
-    auth::{self, page::LoginPage},
+    auth::{
+        self,
+        page::LoginPage,
+        reset::{ForgotPasswordPage, ResetPasswordPage},
+    },
     components::{
         layout::{Layout, StartPage},
         placeholder::ComingSoon,
     },
     features::{
-        audit::page::AuditPage, permissions::page::PermissionsPage, roles::page::RolesPage,
-        settings::page::SettingsPage, users::page::UsersPage,
+        audit::page::AuditPage, permissions::page::PermissionsPage, profile::page::ProfilePage,
+        roles::page::RolesPage, settings::page::SettingsPage, users::page::UsersPage,
     },
 };
 
@@ -27,6 +31,9 @@ pub fn App() -> impl IntoView {
         <Router>
             <Routes fallback=|| view! { <ComingSoon title="Страница не найдена" /> }>
                 <Route path=path!("/login") view=LoginPage />
+                // публичные: сброс пароля по ссылке из письма
+                <Route path=path!("/forgot-password") view=ForgotPasswordPage />
+                <Route path=path!("/reset-password") view=ResetPasswordPage />
 
                 // Всё внутри ParentRoute рисуется в Layout (меню + <Outlet/>)
                 // и доступно только после входа.
@@ -37,6 +44,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("permissions") view=PermissionsPage />
                     <Route path=path!("audit") view=AuditPage />
                     <Route path=path!("settings") view=SettingsPage />
+                    <Route path=path!("profile") view=ProfilePage />
                 </ParentRoute>
             </Routes>
         </Router>

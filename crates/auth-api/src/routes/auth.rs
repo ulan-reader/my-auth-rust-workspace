@@ -10,16 +10,17 @@
 //! заставляет браузер сначала спросить разрешения (CORS preflight), поэтому
 //! чужой сайт не сможет дёрнуть `/auth/refresh` с cookie пользователя (CSRF).
 
+use auth_types::{
+    ChangePasswordRequest, ChangePasswordResponse, ForgotPasswordRequest, LoginRequest,
+    MyPermissionsQuery, MyPermissionsResponse, RefreshRequest, RegisterRequest,
+    ResetPasswordRequest, UserDto,
+};
 use axum::{
     Json, Router,
     extract::{Query, State},
     http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
     routing::{get, post},
-};
-use auth_types::{
-    ChangePasswordRequest, ChangePasswordResponse, LoginRequest, MyPermissionsQuery,
-    MyPermissionsResponse, RefreshRequest, RegisterRequest, UserDto,
 };
 use secrecy::SecretString;
 
@@ -166,6 +167,29 @@ async fn change_password(
     }))
 }
 
+/// Всегда 202 (если почта настроена): по ответу нельзя понять, есть ли такой адрес.
+async fn forgot_password(
+    State(state): State<ApiState>,
+    Json(req): Json<ForgotPasswordRequest>,
+) -> Result<axum::http::StatusCode, ApiError> {
+    state.password_reset.request(&req.email).await?;
+    Ok(axum::http::StatusCode::ACCEPTED)
+}
+
+async fn reset_password(
+    State(state): State<ApiState>,
+    Json(req): Json<ResetPasswordRequest>,
+) -> Result<(), ApiError> {
+    state
+        .password_reset
+        .reset(
+            &SecretString::from(req.token),
+            &SecretString::from(req.new_password),
+        )
+        .await?;
+    Ok(())
+}
+
 async fn me(
     State(state): State<ApiState>,
     AuthCtx(ctx): AuthCtx,
@@ -194,6 +218,9 @@ pub fn router(governor: std::sync::Arc<crate::rate_limit::Governor>) -> Router<A
         .route("/login", post(login))
         .route("/register", post(register))
         .route("/me/password", post(change_password))
+        // перебор токенов и рассылка писем — тоже под лимитом
+        .route("/password/forgot", post(forgot_password))
+        .route("/password/reset", post(reset_password))
         .layer(tower_governor::GovernorLayer::new(governor));
 
     let rest = Router::new()

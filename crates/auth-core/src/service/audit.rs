@@ -30,6 +30,10 @@ pub mod audit_actions {
     /// Действия самого пользователя над своим аккаунтом.
     pub const USER_REGISTER: &str = "user.register";
     pub const USER_PASSWORD_CHANGE: &str = "user.password.change";
+    /// Запрошена ссылка сброса пароля (письмо ушло).
+    pub const USER_PASSWORD_RESET_REQUEST: &str = "user.password.reset_request";
+    /// Пароль сброшен по ссылке из письма; все сессии отозваны.
+    pub const USER_PASSWORD_RESET: &str = "user.password.reset";
     pub const AUTH_LOGIN: &str = "auth.login";
     pub const AUTH_LOGOUT: &str = "auth.logout";
     pub const AUTH_LOGOUT_ALL: &str = "auth.logout_all";

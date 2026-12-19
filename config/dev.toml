@@ -12,3 +12,14 @@ burst_size = 20
 
 [telemetry]
 log_level = "info,auth_core=debug,auth_api=debug,auth_server=debug"
+
+[mail]
+# Mailpit из docker-compose: письма видны на http://localhost:8025.
+# В Docker адрес переопределяется на smtp://mailpit:1025 (docker-compose.yml).
+smtp_url = "smtp://localhost:1025"
+from = "Auth <no-reply@localhost>"
+
+[mail.links]
+# куда ведут ссылки из писем; {token} — одноразовый токен
+reset_password = "http://localhost:3000/reset-password?token={token}"
+verify_email = "http://localhost:3000/verify-email?token={token}"

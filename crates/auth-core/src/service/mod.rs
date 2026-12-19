@@ -3,6 +3,7 @@
 mod access;
 mod audit;
 mod auth;
+mod password_reset;
 mod roles;
 mod settings;
 mod setup;
@@ -11,14 +12,15 @@ mod users;
 use std::sync::Arc;
 
 use crate::ports::{
-    AccessTokenCodec, AssignmentRepository, AuditRepository, Clock, PasswordHasher,
-    PermissionRepository, RefreshTokenProvider, RoleRepository, SessionRepository,
+    AccessTokenCodec, AssignmentRepository, AuditRepository, Clock, EmailTokenRepository, Mailer,
+    PasswordHasher, PermissionRepository, RefreshTokenProvider, RoleRepository, SessionRepository,
     SettingsRepository, SetupRepository, UnitOfWork, UserRepository,
 };
 
 pub use access::{AccessService, admin_permissions};
 pub use audit::{AuditService, audit_actions};
 pub use auth::{AuthContext, AuthPolicy, AuthService, LoginResult, RegisterInput, TokenPair};
+pub use password_reset::{EmailLinks, PasswordResetService};
 pub use roles::{AssignRole, CreateRole, RoleService, UpdateRole};
 pub use settings::SettingsService;
 pub use setup::{SetupInput, SetupService};
@@ -41,4 +43,6 @@ pub struct Ports {
     pub setup: Arc<dyn SetupRepository>,
     pub uow: Arc<dyn UnitOfWork>,
     pub audit: Arc<dyn AuditRepository>,
+    pub mailer: Arc<dyn Mailer>,
+    pub email_tokens: Arc<dyn EmailTokenRepository>,
 }

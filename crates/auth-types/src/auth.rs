@@ -67,3 +67,18 @@ pub struct MyPermissionsResponse {
     pub scope: Option<String>,
     pub permissions: Vec<String>,
 }
+
+/// `POST /auth/password/forgot` — прислать ссылку сброса. Ответ одинаковый
+/// (`202`) для любого адреса: по нему нельзя узнать, зарегистрирован ли email.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+}
+
+/// `POST /auth/password/reset` — новый пароль по токену из ссылки в письме.
+/// Токен одноразовый; все сессии пользователя отзываются.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResetPasswordRequest {
+    pub token: Secret,
+    pub new_password: Secret,
+}

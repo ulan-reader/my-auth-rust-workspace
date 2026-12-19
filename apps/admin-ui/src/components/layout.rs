@@ -133,6 +133,8 @@ fn Sidebar(me: ReadSignal<Option<UserDto>>) -> impl IntoView {
             </nav>
 
             <div class="sidebar__user">
+                // аватар и имя ведут в «Мой профиль» — он доступен любому вошедшему
+                <a href="/profile" class="sidebar__profile" title="Мой профиль">
                 <div class="avatar">
                     {move || me.with(|u| u.as_ref().map(UserDto::initials))}
                 </div>
@@ -150,6 +152,7 @@ fn Sidebar(me: ReadSignal<Option<UserDto>>) -> impl IntoView {
                         }}
                     </div>
                 </div>
+                </a>
                 <button
                     class="btn btn--ghost btn--icon"
                     title="Выйти"

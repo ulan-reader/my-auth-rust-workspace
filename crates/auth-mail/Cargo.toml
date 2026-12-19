@@ -1,0 +1,22 @@
+[package]
+name = "auth-mail"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "SMTP adapter for auth-core's Mailer port (password reset and email verification letters)"
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+auth-core.workspace = true
+async-trait.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+tracing.workspace = true
+# TLS на rustls + ring: aws-lc-rs для сборки на Windows требует NASM
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "pool", "tokio1", "tokio1-rustls", "ring", "webpki-roots"] }

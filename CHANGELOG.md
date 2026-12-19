@@ -11,6 +11,22 @@ the minor version.
 
 ### Added
 
+- **Password reset by email.** `POST /auth/password/forgot` (always `202`, no email
+  enumeration) and `POST /auth/password/reset` (one-time token, revokes all
+  sessions). New ports `Mailer` and `EmailTokenRepository` (hashed one-time
+  tokens, migration `email_tokens`), `PasswordResetService`, new crate `auth-mail`
+  (SMTP via lettre/rustls+ring). Optional `[mail]` config section with link
+  templates (`{token}`); without it the feature is off. Mailpit in docker-compose
+  for development (http://localhost:8025). Admin UI: «Forgot password?» and «New
+  password» pages; `auth-client`: `forgot_password`, `reset_password`.
+
+- **HTTP tests for `auth-api`** (`crates/auth-api/tests/http.rs`): the whole router
+  over in-memory fakes — JSON and cookie login, refresh only with the consent
+  header, logout clearing the cookie, JSON errors, bearer auth, permission checks,
+  CORS. `auth-core` exposes its fakes behind the `testing` feature.
+- **Admin UI: «My profile»** — own data and roles, change own password, own
+  permissions (optionally in a scope), log out of all devices.
+
 - **`auth-client` crate.** Browser (WASM) client for the server, extracted from
   the admin UI: login, logout, `me`, permissions, authenticated requests with
   refresh-on-401 (single-flight, browser-tab race handled), refresh token in the

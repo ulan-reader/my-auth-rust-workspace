@@ -24,8 +24,9 @@ mod users;
 
 pub use audit::{AuditDto, AuditQuery};
 pub use auth::{
-    COOKIE_MODE_HEADER, ChangePasswordRequest, ChangePasswordResponse, LoginRequest,
-    MyPermissionsQuery, MyPermissionsResponse, RefreshRequest, RegisterRequest, TokenPairDto,
+    COOKIE_MODE_HEADER, ChangePasswordRequest, ChangePasswordResponse, ForgotPasswordRequest,
+    LoginRequest, MyPermissionsQuery, MyPermissionsResponse, RefreshRequest, RegisterRequest,
+    ResetPasswordRequest, TokenPairDto,
 };
 pub use page::{PageDto, PageQuery};
 pub use roles::{

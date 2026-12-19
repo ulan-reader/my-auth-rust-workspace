@@ -2,14 +2,14 @@ use auth_core::{
     domain::UserId,
     service::{CreateUser, UpdateUser},
 };
+use auth_types::{
+    CreateUserRequest, PageDto, PageQuery, SetActiveRequest, SetPasswordRequest, UpdateUserRequest,
+    UserDto,
+};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
     routing::{get, patch, post},
-};
-use auth_types::{
-    CreateUserRequest, PageDto, PageQuery, SetActiveRequest, SetPasswordRequest,
-    UpdateUserRequest, UserDto,
 };
 use secrecy::SecretString;
 

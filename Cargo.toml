@@ -30,6 +30,7 @@ auth-crypto = { path = "crates/auth-crypto", version = "0.2.0" }
 auth-telemetry = { path = "crates/auth-telemetry", version = "0.2.0" }
 auth-types = { path = "crates/auth-types", version = "0.2.0" }
 auth-client = { path = "crates/auth-client", version = "0.2.0" }
+auth-mail = { path = "crates/auth-mail", version = "0.2.0" }
 
 # общие
 serde       = { version = "1", features = ["derive"] }

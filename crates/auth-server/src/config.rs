@@ -92,4 +92,7 @@ pub struct AppConfig {
     pub maintenance: MaintenanceConfig,
     #[serde(default)]
     pub setup: SetupConfig,
+    /// Почта для сброса пароля/подтверждения email. Нет секции — выключено.
+    #[serde(default)]
+    pub mail: Option<auth_mail::MailConfig>,
 }

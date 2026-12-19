@@ -11,6 +11,22 @@
 
 ### Добавлено
 
+- **Сброс пароля по email.** `POST /auth/password/forgot` (всегда `202`, нельзя
+  узнать, есть ли адрес) и `POST /auth/password/reset` (одноразовый токен, все
+  сессии отзываются). Новые порты `Mailer` и `EmailTokenRepository` (одноразовые
+  токены хранятся хешем, миграция `email_tokens`), `PasswordResetService`, новый
+  крейт `auth-mail` (SMTP на lettre/rustls+ring). Необязательная секция `[mail]`
+  с шаблонами ссылок (`{token}`); без неё функция выключена. Mailpit в
+  docker-compose для разработки (http://localhost:8025). Админка: страницы
+  «Забыли пароль?» и «Новый пароль»; `auth-client`: `forgot_password`, `reset_password`.
+
+- **HTTP-тесты `auth-api`** (`crates/auth-api/tests/http.rs`): весь роутер поверх
+  in-memory фейков — вход в JSON- и cookie-режиме, refresh только с
+  заголовком-согласием, выход со стиранием cookie, JSON-ошибки, Bearer, проверка
+  прав, CORS. `auth-core` открывает фейки за фичей `testing`.
+- **Админка: «Мой профиль»** — свои данные и роли, смена своего пароля, свои права
+  (в том числе в области), выход со всех устройств.
+
 - **Крейт `auth-client`.** Клиент сервера для браузера (WASM), вынесенный из
   админки: вход, выход, `me`, права, запросы с токеном и обновлением по 401
   (single-flight, гонка вкладок обработана), refresh-токен в httpOnly-cookie,

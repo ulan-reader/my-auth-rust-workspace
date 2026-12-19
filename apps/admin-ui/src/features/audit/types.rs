@@ -25,6 +25,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("user.update", "Пользователь изменён"),
     ("user.password.set", "Пароль задан админом"),
     ("user.password.change", "Пароль сменён самим пользователем"),
+    (
+        "user.password.reset_request",
+        "Запрошен сброс пароля по email",
+    ),
+    ("user.password.reset", "Пароль сброшен по ссылке из письма"),
     ("user.activate", "Пользователь включён"),
     ("user.deactivate", "Пользователь отключён"),
     ("user.delete", "Пользователь удалён"),

@@ -12,6 +12,10 @@ categories.workspace = true
 [lints]
 workspace = true
 
+[features]
+# in-memory фейки портов (`auth_core::testing`) — для тестов других крейтов
+testing = []
+
 [dependencies]
 serde.workspace = true
 thiserror.workspace = true

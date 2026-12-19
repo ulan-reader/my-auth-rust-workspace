@@ -5,7 +5,8 @@ use std::{
 };
 
 use auth_types::{
-    COOKIE_MODE_HEADER, LoginRequest, MyPermissionsResponse, Secret, TokenPairDto, UserDto,
+    COOKIE_MODE_HEADER, ForgotPasswordRequest, LoginRequest, MyPermissionsResponse,
+    ResetPasswordRequest, Secret, TokenPairDto, UserDto,
 };
 use futures::future::{FutureExt, LocalBoxFuture, Shared};
 use gloo_net::http::{Method, Request, RequestBuilder, Response};
@@ -117,6 +118,25 @@ impl AuthClient {
         self.clear_session();
     }
 
+    /// «Забыли пароль?»: сервер пришлёт письмо со ссылкой, если адрес
+    /// зарегистрирован. Ответ одинаковый для любого адреса.
+    pub async fn forgot_password(&self, email: &str) -> Result<(), ClientError> {
+        let body = ForgotPasswordRequest {
+            email: email.to_owned(),
+        };
+        self.post_public("/auth/password/forgot", &body).await
+    }
+
+    /// Новый пароль по токену из ссылки в письме. После этого все сессии
+    /// пользователя закрыты — нужно войти с новым паролем.
+    pub async fn reset_password(&self, token: &str, new_password: &str) -> Result<(), ClientError> {
+        let body = ResetPasswordRequest {
+            token: Secret::new(token),
+            new_password: Secret::new(new_password),
+        };
+        self.post_public("/auth/password/reset", &body).await
+    }
+
     /// Текущий пользователь с его ролями.
     pub async fn me(&self) -> Result<UserDto, ClientError> {
         self.get("/auth/me").await
@@ -201,6 +221,18 @@ impl AuthClient {
             builder = builder.header("Authorization", &format!("Bearer {token}"));
         }
         finish(builder, body)
+    }
+
+    /// POST без токена и без cookie — для эндпоинтов, где пользователь ещё не вошёл.
+    async fn post_public<B: Serialize, T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, ClientError> {
+        let body = to_json(body)?;
+        let builder = RequestBuilder::new(&self.url(path)).method(Method::POST);
+        let resp = finish(builder, Some(&body))?.send().await?;
+        parse(check(resp).await?).await
     }
 
     /// POST к `/auth/*` в режиме cookie: браузер приложит и примет refresh-cookie.

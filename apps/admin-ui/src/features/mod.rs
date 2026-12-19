@@ -9,6 +9,7 @@
 
 pub mod audit;
 pub mod permissions;
+pub mod profile;
 pub mod roles;
 pub mod settings;
 pub mod users;

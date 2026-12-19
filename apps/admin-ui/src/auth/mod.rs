@@ -4,10 +4,11 @@
 //! - `session` — реактивный сигнал «вошёл ли»;
 //! - `service` — login, logout, me, my_permissions (через клиент);
 //! - `permissions` — права текущего пользователя, чтобы прятать недоступные кнопки;
-//! - `page` — страница входа.
+//! - `page` — страница входа; `reset` — «Забыли пароль?» и «Новый пароль».
 
 pub mod page;
 pub mod permissions;
+pub mod reset;
 mod service;
 mod session;
 
